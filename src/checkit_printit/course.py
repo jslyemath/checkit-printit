@@ -34,6 +34,7 @@ email addresses.
 import os
 import shutil
 
+from . import availability as availability_mod
 from . import fileio
 
 COURSES = "courses"
@@ -124,31 +125,6 @@ path = "{bank}"
 #   [passing]
 #   W4 = 2
 [passing]
-'''
-
-AVAILABILITY_TEMPLATE = '''# Which skills are open for retake, and what the next assessment is.
-#
-# Descriptions are not here -- they come from the bank's bank.xml, which is
-# already the single source for the printed skill headers. A second copy is
-# how they drift.
-#
-#   name    what it is called, e.g. "Skill Checkpoint Redo"
-#   date    when it happens, 2026-09-18
-#   due     when the form closes, 2026-09-17T23:59:00
-#   choose  how many skills a student may pick; 0 means any number
-#   limit   at most | at least | exactly
-#   skills  the slugs open for retake
-#
-# Set them with `checkit-printit skills set` and `skills open`, or by hand.
-
-[assessment]
-name   = ""
-date   = ""
-due    = ""
-choose = 0
-limit  = "at most"
-
-skills = []
 '''
 
 
@@ -346,9 +322,8 @@ def init(name, bank="", root=None, adopt=None):
             notes.append(f"no {source_name} in {adopt}; left empty")
 
     if not os.path.exists(os.path.join(path, FILENAMES["availability"])):
-        with open(os.path.join(path, FILENAMES["availability"]), "w",
-                  encoding="utf-8") as f:
-            f.write(AVAILABILITY_TEMPLATE)
+        fileio.atomic_write(os.path.join(path, FILENAMES["availability"]),
+                            availability_mod.TEMPLATE)
 
     adopted_roster = os.path.join(path, FILENAMES["roster"])
     if adopt and os.path.isfile(adopted_roster):

@@ -35,8 +35,55 @@ DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
         "Sunday"]
 
 
+#: What `course init` writes, and what a course with no file reads as.
+#: One copy, here, because `load` and the two setters start from it too.
+TEMPLATE = '''# Which skills are open for retake, and what the next assessment is.
+#
+# Descriptions are not here -- they come from the bank's bank.xml, which is
+# already the single source for the printed skill headers. A second copy is
+# how they drift.
+#
+#   name    what it is called, e.g. "Skill Checkpoint Redo"
+#   date    when it happens, 2026-09-18
+#   due     when the form closes, 2026-09-17T23:59:00
+#   choose  how many skills a student may pick; 0 means any number
+#   limit   at most | at least | exactly
+#   skills  the slugs open for retake
+#
+# Set them with `checkit-printit skills set` and `skills open`, or by hand.
+
+[assessment]
+name   = ""
+date   = ""
+due    = ""
+choose = 0
+limit  = "at most"
+
+skills = []
+'''
+
+
 class AvailabilityError(Exception):
     pass
+
+
+def _text(path):
+    """The file, or the template when the course has none yet.
+
+    `course init` writes the template, so a missing file is a course made
+    before that, or one whose file was deleted: either way, nothing is
+    open and no assessment is set, which is exactly what the template
+    says. Reading it as the template gives the Skills view an empty page
+    instead of a 400, and the first save writes the template out with the
+    change in it. Any other failure to read is still an error.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return TEMPLATE
+    except OSError as exc:
+        raise AvailabilityError(str(exc)) from None
 
 
 def number_word(count):
@@ -178,10 +225,9 @@ class Availability:
 def load(path):
     import tomllib
     try:
-        with open(path, "rb") as f:
-            raw = tomllib.load(f)
-    except OSError as exc:
-        raise AvailabilityError(str(exc)) from None
+        raw = tomllib.loads(_text(path))
+    except tomllib.TOMLDecodeError as exc:
+        raise AvailabilityError(f"{path}: {exc}") from None
     block = raw.get("assessment", {})
     limit = str(block.get("limit", "at most")).strip().lower()
     if limit not in LIMITS:
@@ -313,8 +359,7 @@ def set_open(path, slugs, add=False, known=None):
         if slug not in wanted:
             wanted.append(slug)
 
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
+    text = _text(path)
     # Worked out in full before anything is written. `set_values` raises
     # when a key has no line, and used to do so after `open(path, "w")`
     # had already emptied the file (RV-10).
@@ -350,7 +395,6 @@ def set_assessment(path, name=None, date=None, due=None, choose=None,
     if not values:
         raise AvailabilityError("nothing to set.")
 
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
+    text = _text(path)
     fileio.atomic_write(path, set_values(text, values))   # see set_open
     return load(path)

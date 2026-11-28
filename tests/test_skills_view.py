@@ -178,6 +178,17 @@ class TestTheSkillsView:
         assert "A comment a human wrote" in open(
             course.file("availability"), encoding="utf-8").read()
 
+    def test_a_course_with_no_file_gets_an_empty_view_and_can_save(self, course):
+        """Demo had no `availability.toml`, and its Skills view answered
+        400. A missing file is nothing open and no assessment, so the view
+        draws empty; the first save writes the file."""
+        os.remove(course.file("availability"))
+        data = gui_mod.api_skills(course, {})
+        assert data["open"] == []
+        assert data["assessment"]["choose"] == 0
+        gui_mod.api_skills_save(course, {"open": ["W1"]})
+        assert list(course.availability().skills) == ["W1"]
+
     def test_a_refused_save_leaves_the_file_alone(self, course):
         with pytest.raises(gui_mod.GuiError):
             gui_mod.api_skills_save(course, {"assessment": {"limit": "nope"}})
@@ -196,13 +207,12 @@ class TestTheSkillsView:
         and "no items mapped" already stop a brand-new course, so a
         test that only ever sees one of those never reaches this one.
         """
-        from checkit_printit import course as course_mod
         from checkit_printit import form as form_mod
         # Blank, the way `course init` leaves it. The fixture above
         # fills the assessment in, so without this the push is
         # perfectly legitimate and the test asserts nothing.
         with open(course.file("availability"), "w", encoding="utf-8") as f:
-            f.write(course_mod.AVAILABILITY_TEMPLATE)
+            f.write(av_mod.TEMPLATE)
         conn = form_mod.Connection(
             script_id="S", form_id="F", url="https://script.example/x/exec",
             secret="s", items={k: f"id-{k}" for k in form_mod.SLOTS})

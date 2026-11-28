@@ -209,7 +209,41 @@ class TestWhetherThereIsAnythingToSay:
         built on it would have asserted the opposite of the case the
         guard exists for.
         """
-        from checkit_printit import course as course_mod
         p = tmp_path / "a.toml"
-        p.write_text(course_mod.AVAILABILITY_TEMPLATE, encoding="utf-8")
+        p.write_text(av.TEMPLATE, encoding="utf-8")
         assert av.load(str(p)).nothing_to_say() != ""
+
+
+class TestACourseWithNoFile:
+    """A course with no `availability.toml` reads as the template, and its
+    first save writes the template out (ROADMAP: Demo's Skills view
+    answered 400)."""
+
+    def test_it_reads_as_the_template(self, tmp_path):
+        missing = str(tmp_path / "availability.toml")
+        blank = tmp_path / "blank.toml"
+        blank.write_text(av.TEMPLATE, encoding="utf-8")
+        got = av.load(missing)
+        want = av.load(str(blank))
+        assert (got.name, got.date, got.due, got.choose, got.limit, got.skills) \
+            == (want.name, want.date, want.due, want.choose, want.limit, want.skills)
+        assert not os.path.exists(missing), "reading must not write"
+
+    def test_opening_a_skill_writes_the_template_with_it(self, tmp_path):
+        missing = str(tmp_path / "availability.toml")
+        av.set_open(missing, ["AD"])
+        with open(missing, encoding="utf-8") as f:
+            text = f.read()
+        assert text.startswith("# Which skills are open")   # the comments came too
+        assert av.load(missing).skills == ("AD",)
+
+    def test_setting_the_assessment_writes_it_too(self, tmp_path):
+        missing = str(tmp_path / "availability.toml")
+        av.set_assessment(missing, name="Redo")
+        assert av.load(missing).name == "Redo"
+
+    def test_a_file_that_will_not_parse_is_a_sentence(self, tmp_path):
+        bad = tmp_path / "availability.toml"
+        bad.write_text("[assessment\n", encoding="utf-8")
+        with pytest.raises(av.AvailabilityError, match="availability.toml"):
+            av.load(str(bad))
