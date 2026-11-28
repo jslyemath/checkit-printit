@@ -180,6 +180,27 @@ def test_a_preferred_surname_gets_its_own_fake(home, folder):
     assert "Vanterpool" not in mine and "Reyes" not in mine
 
 
+def test_no_fake_stands_for_two_people_whatever_the_seed(home, folder):
+    """The test above passed or failed with the vault's random seed: one
+    vault in forty drew a later student the surname already standing in
+    for an earlier one's preferred surname, so unmasking had one string
+    for two real values (2026-11-28). Fixed seeds, so it cannot pass by
+    luck; seeds 48, 120 and 125 were among those that failed."""
+    for seed in range(200):
+        vault = Vault(course="Test", seed=seed)
+        maskcourse.learn(vault, os.path.join(folder, "roster.toml"))
+        owner = {}
+        for person in vault.people:
+            fakes = set(person.strings.values()) | {
+                person.fake[f] for f in ("first", "last") if person.fake.get(f)}
+            for fake in fakes:
+                low = fake.lower()
+                if len(low.strip()) < 2:
+                    continue        # every middle initial is "X" on purpose
+                assert owner.setdefault(low, person.tag) == person.tag, \
+                    f"seed {seed}: one pseudonym for two people"
+
+
 # ----------------------------------------------------------- the twin --
 
 def test_nothing_real_survives_anywhere(home, folder, tmp_path):
@@ -402,6 +423,97 @@ def test_line_endings_survive_the_round_trip(home, folder, tmp_path, ending):
     back = str(tmp_path / "back.toml")
     mask_mod.unmask_file(twin, back, vault)
     assert mask_mod.unmask_bytes_identical(source, back)
+
+
+@pytest.mark.parametrize("seed", [1, 133, 2026])
+def test_no_pseudonym_is_invented_that_the_folder_already_holds(
+        home, folder, tmp_path, seed):
+    """A pseudonym that is already ordinary text in a file unmasks wrongly.
+
+    The test above failed about one run in seventy-five: a preferred
+    name `Chi` was given the pseudonym `Ad`, the roster holds `skills =
+    ["AD"]`, and unmasking -- which matches without case -- turned the
+    skill code into the student's real name (2026-11-27).
+
+    Waiting for an unlucky draw makes a flaky test, so this makes every
+    draw unlucky: a dry run finds what this seed would invent, those
+    exact strings are written into the roster as a comment, and then the
+    real run has to invent something else. Before `Vault.carry` it
+    invented the same ones -- a comment changes nothing a roster load
+    sees -- and the twin unmasked wrongly on every seed.
+    """
+    from checkit_printit import mask as mask_mod
+
+    source = os.path.join(folder, "roster.toml")
+    dry = Vault(course="Test", seed=seed)
+    maskcourse.learn(dry, source)
+    # Names and domains only. An id or an address that is no longer
+    # anybody's pseudonym is refused by the residue check, rightly, and
+    # that is a different test.
+    trap = "# " + "; ".join(fake for fake, _ in dry.pairs()
+                            if "@" not in fake
+                            and not any(c.isdigit() for c in fake)) + "\n"
+    # The trap is armed: the dry run's own vault would unmask it.
+    assert dry.unmask_text(trap)[0] != trap
+    with open(source, "a", encoding="utf-8", newline="") as f:
+        f.write(trap)
+
+    out = str(tmp_path / "twin")
+    vault = Vault(course="Test", seed=seed)
+    maskcourse.mask_course(folder, out, vault)
+    back = str(tmp_path / "back.toml")
+    mask_mod.unmask_file(os.path.join(out, "roster.toml"), back, vault)
+    assert mask_mod.unmask_bytes_identical(source, back)
+
+
+def test_a_twin_that_would_unmask_wrongly_is_refused(home, folder, tmp_path):
+    """And a vault that already holds such a pseudonym is refused.
+
+    `carry` steers only what is invented now. A course's own vault is
+    mostly filled by `privacy`, which never sees the folder's other
+    files, so its pseudonyms can already collide -- and then the check
+    of the round trip is all there is.
+    """
+    vault = Vault(course="Test", seed=1)
+    maskcourse.learn(vault, os.path.join(folder, "roster.toml"))
+    fake = [p for p in vault.people
+            if p.real["last"] == "Okonkwo"][0].fake["last"]
+    write(os.path.join(folder, "notes.txt"),
+          f"Room 4\nAsk the {fake} family about the key\n")
+
+    out = str(tmp_path / "twin")
+    with pytest.raises(CourseMaskError,
+                       match="already occurs as ordinary text") as caught:
+        maskcourse.mask_course(folder, out, vault)
+    message = str(caught.value)
+    assert "notes.txt" in message and "line(s) 2" in message
+    assert fake not in message and "Okonkwo" not in message
+    assert not os.path.exists(out)
+
+
+def test_a_database_twin_that_would_unmask_wrongly_is_refused(
+        home, folder, tmp_path):
+    """The same check, for a database: cell by cell as it is written."""
+    vault = Vault(course="Test", seed=1)
+    maskcourse.learn(vault, os.path.join(folder, "roster.toml"))
+    fake = [p for p in vault.people
+            if p.real["last"] == "Okonkwo"][0].fake["last"]
+    db = sqlite3.connect(os.path.join(folder, "record.db"))
+    try:
+        db.execute("CREATE TABLE remark (body TEXT)")
+        db.execute("INSERT INTO remark VALUES (?)", (f"{fake} family",))
+        db.commit()
+    finally:
+        db.close()
+
+    out = str(tmp_path / "twin")
+    with pytest.raises(CourseMaskError,
+                       match="already occurs as ordinary text") as caught:
+        maskcourse.mask_course(folder, out, vault)
+    message = str(caught.value)
+    assert "remark.body" in message
+    assert fake not in message and "Okonkwo" not in message
+    assert not os.path.exists(out)
 
 
 # -------------------------------------------------------- the refusals --

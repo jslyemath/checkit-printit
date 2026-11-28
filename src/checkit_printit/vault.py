@@ -154,6 +154,14 @@ KINDS = ("full", "last", "first", "middle", "sid", "alt_id", "handle",
 #: The kinds that are opaque identifiers, matched and rendered alike.
 ID_KINDS = ("sid", "alt_id", "handle")
 
+#: Where a substitution may start and end: not against a word character,
+#: a dot, an `@`, a `+` or a `-`, so a surname is not replaced inside a
+#: longer word or an address. The one copy, shared by `_apply` (which
+#: masks and unmasks) and `carry` (which must judge "this pseudonym
+#: already occurs in the file" exactly as unmasking will).
+WORD_BEFORE = r"(?<![\w.@+-])"
+WORD_AFTER = r"(?![\w.@+-])"
+
 
 def default_root():
     """Where vaults live: a sibling of `courses/`, under the same home."""
@@ -395,6 +403,10 @@ class Vault:
         #: real's. See `avoid`.
         self._avoid = set()
 
+        #: Lower-cased text that a twin will carry, no pseudonym to occur
+        #: in it. See `carry`.
+        self._carried = []
+
         self._rng = random.Random(self.seed + len(self.people) * 7919)
         self._index = {}
         for person in self.people:
@@ -571,10 +583,20 @@ class Vault:
         middle = (fields.get("middle") or "").strip()
         tag = "p%02d" % (len(self.people) + 1)
 
-        used_first = {p.fake.get("first") for p in self.people}
-        used_last = {p.fake.get("last") for p in self.people}
         words = len(last.split())
         pool = LAST_NAMES_TWO if words >= 2 else LAST_NAMES
+        # Nor a name already standing in for something of somebody's. A
+        # preferred name's fresh draw (`_candidates`) is kept in that
+        # person's `strings`, not in `fake`, so a student invented after
+        # it could be drawn the same surname, and unmasking had one string
+        # for two real values. One vault in forty on the test roster
+        # (2026-11-28). Without case, as unmasking matches.
+        standing = {v.lower() for p in self.people
+                    for v in p.strings.values() if v}
+        used_first = ({p.fake.get("first") for p in self.people}
+                      | {w for w in FIRST_NAMES if w.lower() in standing})
+        used_last = ({p.fake.get("last") for p in self.people}
+                     | {w for w in pool if w.lower() in standing})
         person = Person(
             tag=tag,
             real=dict({"first": first, "last": last, "middle": middle,
@@ -613,6 +635,50 @@ class Vault:
         self._avoid |= {str(v).strip().lower() for v in values
                         if str(v).strip()}
 
+    def carry(self, text):
+        """Never invent a pseudonym that already occurs in this text.
+
+        Called with the whole of every file a twin is about to be made
+        of, **before** any pseudonym is invented, for the same reason as
+        `avoid` but a different failure. Unmasking is a text pass: it
+        replaces every occurrence of a pseudonym, and it cannot tell one
+        that masking put there from the same letters that were in the
+        file all along. So a pseudonym that already occurs in the file
+        makes its twin unmask wrongly.
+
+        It happened, one twin in seventy-five, at random. A student's
+        fake given name was `Ada`. Their preferred name `Chi` needed a
+        pseudonym of its own and got the shortening `Ad`, and the roster
+        holds `skills = ["AD"]`. Unmasking matches without case, so that
+        skill code came back as the student's real preferred name
+        (2026-11-27).
+
+        "Occurs" is judged exactly as unmasking judges it: without case,
+        and only where the text either side is not part of a word --
+        `WORD_BEFORE` and `WORD_AFTER`, one copy shared with `_apply`.
+        """
+        if text:
+            self._carried.append(str(text).lower())
+
+    def _occurs_in_carried(self, candidate):
+        """Whether unmasking would find `candidate` in carried text.
+
+        Two characters and up only, because `pairs` never substitutes a
+        shorter fake, so a shorter one cannot be unmasked wrongly.
+        """
+        low = (candidate or "").lower()
+        if len(low.strip()) < 2:
+            return False
+        pattern = None
+        for text in self._carried:
+            if low not in text:
+                continue
+            pattern = pattern or re.compile(
+                WORD_BEFORE + re.escape(low) + WORD_AFTER)
+            if pattern.search(text):
+                return True
+        return False
+
     def _pick(self, pool, used):
         """A name not already taken, else a name with a number on it.
 
@@ -624,8 +690,10 @@ class Vault:
         # when a real student is Kat. Not a leak, but the scan read it as
         # one and refused the twin (2026-11-17).
         names = self._real_names()
+        # Nor one already in a file the twin carries: see `carry`.
         used = set(used) | {w for w in pool if w.lower() in self._avoid
-                            or self._spells_a_real_name(w, names)}
+                            or self._spells_a_real_name(w, names)
+                            or self._occurs_in_carried(w)}
         free = [w for w in pool if w not in used]
         if free:
             return self._rng.choice(free)
@@ -714,7 +782,7 @@ class Vault:
         keep = self.prefix_keep.get(field, 0)
         for _ in range(200):
             made = _like(core, self._rng, keep=keep)
-            if made not in used:
+            if made not in used and not self._occurs_in_carried(made):
                 return made
         raise VaultError(f"could not invent an unused {field} like {core!r}.")
 
@@ -730,7 +798,8 @@ class Vault:
             return ""
         if domain not in self.domains:
             taken = set(self.domains.values())
-            free = [d for d in FAKE_DOMAINS if d not in taken]
+            free = [d for d in FAKE_DOMAINS if d not in taken
+                    and not self._occurs_in_carried(d)]
             self.domains[domain] = (
                 free[0] if free
                 else f"d{len(self.domains)}.example.org")
@@ -800,10 +869,14 @@ class Vault:
             theirs |= {v.lower() for v in other.strings.values() if v}
             theirs |= {other.fake[f].lower() for f in ("first", "last")
                        if other.fake.get(f)}
+        #
+        # **And not already in the file** being twinned, for the reason in
+        # `carry`: unmasking would rewrite that text as well.
         for candidate in self._candidates(kind, value, person):
             low = candidate.lower()
-            if low not in mine and (len(low.strip()) < 2
-                                    or low not in theirs):
+            if (low not in mine
+                    and (len(low.strip()) < 2 or low not in theirs)
+                    and not self._occurs_in_carried(candidate)):
                 person.strings[value] = candidate
                 return candidate
         raise VaultError(
@@ -824,6 +897,16 @@ class Vault:
 
         if kind in ("first", "preferred"):
             yield from self._given_names(person, len(value))
+            # **When every spelling of the fake given name is refused** --
+            # a three-letter fake has one shortening, and `carry` can rule
+            # that out -- fresh draws, as for a second surname below.
+            # Lazy, so a vault that never gets this far comes out exactly
+            # as it did.
+            taken = {p.fake.get("first") for p in self.people}
+            for _ in range(100):
+                drawn = self._pick(FIRST_NAMES, taken)
+                taken.add(drawn)
+                yield drawn
             return
         if kind == "last":
             yield person.fake["last"]
@@ -1037,8 +1120,8 @@ class Vault:
             return f"(?-i:{re.escape(key)})" if key in exact else re.escape(key)
 
         pattern = re.compile(
-            r"(?<![\w.@+-])(?:" + "|".join(alternative(k) for k in keys)
-            + r")(?![\w.@+-])", re.IGNORECASE)
+            WORD_BEFORE + "(?:" + "|".join(alternative(k) for k in keys)
+            + ")" + WORD_AFTER, re.IGNORECASE)
         # A function as the replacement, so the pseudonym is inserted
         # literally: a backslash in it is not an escape.
         return pattern.subn(lambda m: mapping[m.group(0).lower()], text)

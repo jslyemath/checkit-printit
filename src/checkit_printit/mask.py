@@ -538,6 +538,11 @@ def apply(rows, the_plan, vault, limit=None):
                  for row in body
                  for col in name_columns if col < len(row)
                  for word in row[col].replace(",", " ").split()])
+    # And every cell of the file, header included, so that no pseudonym
+    # is invented that the twin already holds as ordinary text -- a
+    # grade, a header, a skill code. Unmasking would rewrite it too: see
+    # `Vault.carry`. `mask_file` checks the result.
+    vault.carry("\n".join(",".join(row) for row in rows))
 
     masked = {d.index: d for d in the_plan.decisions if d.action == "mask"}
     blanked = {d.index for d in the_plan.decisions if d.action == "blank"}
@@ -691,6 +696,18 @@ def mask_file(path, out_path, vault, header_row=None, keep=(), mask_as=None,
     # And a two-letter surname that is a whole cell, which `leaks` is
     # too coarse to look for. Read back from the file, like the above.
     leaked += vault.short_cell_leaks(read_rows(out_path))
+    # A cell masking left alone must be left alone by unmasking too, or
+    # the twin unmasks to something the source never said. `apply`
+    # steers new pseudonyms away from this; a vault whose pseudonyms
+    # were invented earlier, against other files, is caught here.
+    unexact = _unexact_columns(rows, out_rows, vault)
+    if unexact:
+        os.remove(out_path)
+        raise MaskError(
+            "a pseudonym already occurs as ordinary text in column(s) "
+            + ", ".join(str(c) for c in unexact) + ", so unmasking the twin "
+            "would rewrite it. The twin was deleted and nothing was handed "
+            "over. The values are deliberately not printed.")
     if leaked:
         where = _locate(out_rows, leaked)
         os.remove(out_path)
@@ -705,6 +722,26 @@ def mask_file(path, out_path, vault, header_row=None, keep=(), mask_as=None,
     return Report(plan=the_plan, rows_written=len(out_rows),
                   people_seen=seen, people_new=new, out_path=out_path,
                   fmt=fmt)
+
+
+def _unexact_columns(rows, out_rows, vault):
+    """1-based columns holding a cell that masking did not change and
+    unmasking would. Numbers only, no values."""
+    cells = [(col, a)
+             for before, after in zip(rows, out_rows)
+             for col, (a, b) in enumerate(zip(before, after), 1)
+             if a == b and a.strip()]
+    # One unmasking pass over all of them rather than one per cell, which
+    # rebuilt the whole pattern sixty columns times every row. NUL is not
+    # in a cell and is not part of a word, so it separates them without
+    # joining or splitting any match.
+    joined = "\0".join(a for _, a in cells)
+    back = vault.unmask_text(joined)[0].split("\0")
+    if len(back) != len(cells):
+        # A pseudonym or a real value with a NUL in it: no way to say
+        # which column, so say all of them rather than none.
+        return sorted({col for col, _ in cells})
+    return sorted({col for (col, a), b in zip(cells, back) if a != b})
 
 
 def _locate(rows, leaked):

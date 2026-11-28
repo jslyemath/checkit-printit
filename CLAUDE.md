@@ -230,9 +230,9 @@ the code and docs use against it; `tools/docs.py` checks this table.
   folder goes to the `unfiled` vault. **The suite unsets it, and sets
   `CHECKIT_PRINTIT_HOME` to a temporary folder, in `conftest.py` at
   import**: an autouse fixture ran too late and wrote into the real home.
-- **A twin is checked before it is handed over** -- read back and searched
-  for every real value; a two-letter value is a leak as a whole cell. On a
-  failure it is deleted and the message names columns, never values.
+- **A twin is checked before it is handed over** -- searched for every real
+  value (a two-letter one as a whole cell) and unmasked back to its source
+  exactly (`Vault.carry`). On failure it is deleted; columns, never values.
 - **An unrecognised column holding free text is blanked**; a short-valued
   "category" is kept only if every value repeats and none is a name;
   `<Selectbox>` columns are kept.

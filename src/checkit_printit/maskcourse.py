@@ -231,6 +231,7 @@ def mask_database(source, destination, vault):
             f"{destination} already exists. A database twin is built "
             "into a new file, never over an old one.")
     hits = 0
+    unexact = set()
     # Closed explicitly, in a finally. `with sqlite3.connect(...)`
     # commits or rolls back the transaction; it does **not** close the
     # connection. On Windows the file then stays locked, and the
@@ -267,18 +268,22 @@ def mask_database(source, destination, vault):
                 columns.append(row[1])
             picked = ", ".join(f'"{c}"' for c in columns)
             holes = ", ".join("?" * len(columns))
+            checks = []
             for row in src.execute(
                     f'SELECT {picked} FROM "{table}" ORDER BY rowid'):
                 new = []
-                for value in row:
+                for column, value in zip(columns, row):
                     if isinstance(value, str) and value:
                         masked, n = vault.mask_text(value)
                         hits += n
                         new.append(masked)
+                        checks.append((f"{table}.{column}", value, masked))
                     else:
                         new.append(value)
                 db.execute(f'INSERT INTO "{table}" ({picked}) VALUES ({holes})',
                            new)
+            # The round trip, cell by cell: see `_verify`.
+            unexact |= _unexact_cells(checks, vault)
         # Indexes and triggers last, so no trigger fires on the rows
         # being copied in.
         for kind, name, sql in schema:
@@ -288,7 +293,34 @@ def mask_database(source, destination, vault):
     finally:
         db.close()
         src.close()
+    if unexact:
+        # Table and column names only: they are schema, not students.
+        raise CourseMaskError(
+            f"{os.path.basename(source)}: a pseudonym already occurs as "
+            "ordinary text in " + ", ".join(sorted(unexact)) + ", so "
+            "unmasking the twin would rewrite it. Nothing was handed over.")
     return hits
+
+
+def _unexact_cells(checks, vault):
+    """The `table.column` labels of `(label, original, masked)` cells
+    whose masked value does not unmask back to the original.
+
+    Compared without case, for the reason in `_lines_unmasked_wrongly`.
+    One unmasking pass for all of them, NUL between cells: one pass per
+    cell rebuilt the whole pattern every time and made masking MAT 106's
+    folder take 15s instead of 6 (2026-11-27). NUL is not part of a word,
+    so it separates cells without joining or splitting a match; a cell
+    that holds a NUL itself gets the slow way, cell by cell.
+    """
+    if not checks:
+        return set()
+    back = vault.unmask_text("\0".join(m for _, _, m in checks))[0]
+    back = back.split("\0")
+    if len(back) != len(checks):
+        back = [vault.unmask_text(m)[0] for _, _, m in checks]
+    return {label for (label, value, _), b in zip(checks, back)
+            if b.lower() != value.lower()}
 
 
 def _stored_strings(path):
@@ -382,6 +414,11 @@ def mask_course(course_path, out_path, vault, allow_digits=False):
             "written -- delete it, or choose another destination.")
 
     report = Report()
+    # Everything the twin will be made of, before a pseudonym is
+    # invented, so that none is invented that already occurs in it.
+    # `_verify` checks the result, which is what covers a vault whose
+    # pseudonyms were invented earlier, by `privacy`, without this.
+    _carry_sources(course_path, vault)
     try:
         report.students = learn(vault, roster_path)
     except roster_mod.RosterError as exc:
@@ -410,6 +447,49 @@ def mask_course(course_path, out_path, vault, allow_digits=False):
         raise
     report.out_path = out_path
     return report
+
+
+def _carry_sources(course_path, vault):
+    """Tell the vault the text of every file `_walk` will rewrite.
+
+    The same files `_walk` picks, so that what is carried is what is
+    twinned: text files whole, and a database as its stored strings.
+    """
+    for entry in sorted(os.listdir(course_path)):
+        source = os.path.join(course_path, entry)
+        if not os.path.isfile(source):
+            continue
+        extension = os.path.splitext(entry)[1].lower()
+        if extension in TEXT_EXT:
+            try:
+                with open(source, encoding="utf-8", errors="strict",
+                          newline="") as f:
+                    vault.carry(f.read())
+            except UnicodeDecodeError:
+                continue            # `_walk` skips it too
+        elif extension in DB_EXT:
+            vault.carry("\n".join(_stored_strings(source)))
+
+
+def _lines_unmasked_wrongly(twin_text, original, vault):
+    """1-based line numbers where unmasking the twin does not give back
+    the original. Empty when the round trip is exact.
+
+    Compared without case, because masking matches without case and
+    writes back the stored spelling: `CHIDI` in a file is masked and
+    unmasked to `Chidi`, and that is not a fault. Anything else is a
+    pseudonym that was already in the file as ordinary text (see
+    `Vault.carry`), which unmasking would rewrite.
+    """
+    back, _ = vault.unmask_text(twin_text)
+    if back.lower() == original.lower():
+        return []
+    a, b = back.splitlines(), original.splitlines()
+    wrong = [n for n, (x, y) in enumerate(zip(a, b), 1)
+             if x.lower() != y.lower()]
+    if len(a) != len(b):
+        wrong.append(min(len(a), len(b)) + 1)
+    return wrong
 
 
 def _walk(course_path, out_path, vault, report):
@@ -467,6 +547,20 @@ def _verify(out_path, vault, report, allow_digits, course_path=None):
         leaked = vault.leaks(text, original=original)
         if leaked:
             problems.append(f"{name}: {len(leaked)} real value(s) survive")
+        # **And it must unmask back to what it came from.** A twin whose
+        # unmasking is not exact puts a real name where the original had
+        # something else -- a skill code, a word in a comment -- and
+        # nothing downstream can tell (2026-11-27). A database is checked
+        # cell by cell as it is written, in `mask_database`.
+        if original is not None and \
+                os.path.splitext(name)[1].lower() not in DB_EXT:
+            wrong = _lines_unmasked_wrongly(text, original, vault)
+            if wrong:
+                problems.append(
+                    f"{name}: a pseudonym already occurs as ordinary text "
+                    "there, so unmasking the twin would rewrite it, on "
+                    "line(s) " + ", ".join(str(n) for n in wrong[:12])
+                    + (" ..." if len(wrong) > 12 else ""))
         if os.path.splitext(name)[1].lower() in DB_EXT:
             # The file's bytes as well as its dump: what somebody handed
             # it can read is the bytes, and the dump cannot see a value

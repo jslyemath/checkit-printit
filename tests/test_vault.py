@@ -613,6 +613,53 @@ def test_the_grade_cells_come_through_untouched(home, tmp_path):
         assert b[1:] == a[1:]
 
 
+def test_a_csv_twin_that_would_unmask_wrongly_is_refused(home, tmp_path):
+    """A header masking keeps must also survive unmasking.
+
+    The vault's pseudonyms come from an earlier file, so `carry` cannot
+    steer them; the check of the round trip has to catch it. See
+    `test_mask_course.test_no_pseudonym_is_invented_that_the_folder_
+    already_holds` for the bug (2026-11-27).
+    """
+    vault = Vault(course="TEST 100", seed=1)
+    mask_mod.mask_file(write(tmp_path / "class.csv", CLASSLIST),
+                       str(tmp_path / "a.csv"), vault)
+    fake = [p for p in vault.people
+            if p.real["last"] == "Okonkwo"][0].fake["last"]
+    grades = write(tmp_path / "grades.csv",
+                   GRADES.replace("End-of-Line Indicator", f"{fake} Bonus"))
+    out = tmp_path / "b.csv"
+    with pytest.raises(MaskError,
+                       match="already occurs as ordinary text") as caught:
+        mask_mod.mask_file(grades, str(out), vault)
+    message = str(caught.value)
+    assert "column(s) 6" in message
+    assert fake not in message and "Okonkwo" not in message
+    assert not out.exists()
+
+
+def test_a_given_name_with_no_spelling_left_gets_a_fresh_one(home):
+    """The case that failed, by hand: fake `Ada`, preferred `Chi`.
+
+    `Ada` already stands for `Chidi`, its only shortening `Ad` is in the
+    file as a skill code, and there was nothing else on offer -- so
+    refusing `Ad` would have stopped masking with a VaultError. A fresh
+    draw instead, which is how a second surname is handled already.
+    """
+    vault = Vault(course="TEST 100", seed=1)
+    person, _ = vault.resolve({"first": "Chidi", "last": "Okonkwo",
+                               "sid": "806000222"})
+    person.fake["first"] = "Ada"
+    assert vault.mask("first", "Chidi", person) == "Ada"
+    text = 'skills = ["AD"]'
+    vault.carry(text)
+
+    got = vault.mask("preferred", "Chi", person)
+    assert got.lower() not in ("ada", "ad")
+    assert vault.unmask_text(text)[0] == text
+    assert vault.unmask_text(got)[0] == "Chi"
+
+
 # ------------------------------------------------------------- stability --
 
 def test_one_student_gets_one_pseudonym_across_two_files(home, tmp_path):
