@@ -32,7 +32,7 @@ If either check fails, **the whole output directory is removed.** A
 half-masked course folder is worse than none, because it looks like a
 twin.
 
-### Two folders are never copied, and that is not configurable
+### Three folders are never copied, and that is not configurable
 
 * **`secrets/`** holds credentials. Nothing masks a credential; the
   only safe handling is not to copy it.
@@ -40,6 +40,8 @@ twin.
   handwriting, with names written on them. No text substitution
   touches an image, and there is no version of this tool that should
   pretend otherwise.
+* **`jobs/`** holds what each print run was built from (DESIGN 27).
+  A twin is for testing against a course's state, and needs none of it.
 
 An unrecognised file is **skipped and reported**, never copied. A file
 type nobody has thought about is not one to pass through: that is the
@@ -59,6 +61,7 @@ from .vault import ID_KINDS, VaultError
 NEVER_COPY = {
     "secrets": "credentials, which cannot be masked",
     "scans": "scanned papers: images of handwriting with names on them",
+    "jobs": "print jobs: what each run was built from, not needed by a twin",
 }
 
 #: Rewritten by substitution.

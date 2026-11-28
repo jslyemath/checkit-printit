@@ -644,17 +644,70 @@ def publication_text(space, draft, course_name, semester="", professor=""):
     return "\n".join(lines)
 
 
-def folder_for(draft, root=None):
+def jobs_root(space):
+    """Where a course's job folders go: inside the course (DESIGN 27)."""
+    return os.path.join(course_mod.path_for(space), "jobs")
+
+
+def shared_jobs_root():
+    """Where every course's jobs went before DESIGN 27. Read by `find_job`
+    for runs built then; never written."""
+    from .runner import default_output_root
+    return os.path.join(default_output_root(), "jobs")
+
+
+def _stem(draft):
+    from .runner import safe_name
+    return safe_name(f"{draft['title']} {draft['date']}".strip())
+
+
+def folder_for(space, draft, root=None):
     """Where this run's job folder goes.
 
     Named for the title and date, so two runs on one day with different
     titles do not overwrite each other, and so a folder can be found again
-    by what it was.
+    by what it was. Inside the course, so two courses' runs with the same
+    title and date do not either (DESIGN 27).
     """
-    from .runner import default_output_root, safe_name
-    stem = safe_name(f"{draft['title']} {draft['date']}".strip())
-    return os.path.join(root or os.path.join(default_output_root(), "jobs"),
-                        stem)
+    return os.path.join(root or jobs_root(space), _stem(draft))
+
+
+def find_job(space, title, date):
+    """The `publication.toml` a finished run of this course was built from.
+
+    The course's own job folder first. Then the shared folder every course
+    wrote to before DESIGN 27 -- but only a job that is this course's: one
+    whose `[course] folder` names it, or one that names no course, from
+    before courses existed (absence means the old behaviour). A shared job
+    naming another course was written over this run's by a later run with
+    the same title and date; it is refused, never read as this one's.
+    """
+    draft = {"title": title, "date": date}
+    own = folder_for(space, draft)
+    path = os.path.join(own, "publication.toml")
+    if os.path.isfile(path):
+        return path
+    shared = os.path.join(shared_jobs_root(), _stem(draft))
+    path = os.path.join(shared, "publication.toml")
+    if not os.path.isfile(path):
+        raise PrintJobError(
+            f"this run's settings are not on disk any more. Looked for a "
+            f"publication.toml in {own} and in {shared}.")
+    try:
+        with open(path, "rb") as f:
+            owner = str(tomllib.load(f).get("course", {})
+                        .get("folder", "")).strip()
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise PrintJobError(
+            f"{path} cannot be read, so it is not known whose job it is: "
+            f"{exc}") from None
+    if owner and owner != space:
+        raise PrintJobError(
+            f"the job folder this run was built from, {shared}, now holds "
+            f"a job of the course {owner!r}: a run with the same title and "
+            f"date was built there since, before job folders were kept per "
+            f"course. It is not read as this run's.")
+    return path
 
 
 def write_job(space, draft, course_name, semester="", professor="",
@@ -664,7 +717,7 @@ def write_job(space, draft, course_name, semester="", professor="",
         raise PrintJobError(
             "the run needs a date: it names the folder, prints on the paper, "
             "and is how a response is matched to an assessment.")
-    folder = folder_for(draft, root)
+    folder = folder_for(space, draft, root)
     os.makedirs(folder, exist_ok=True)
     fileio.atomic_write(
         os.path.join(folder, "publication.toml"),

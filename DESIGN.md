@@ -6097,3 +6097,53 @@ edge, above its border. The likeliest difference is his zoom: at a
 page zoom that makes the tick's 36px a fraction of a screen pixel, the
 browser smooths each sticky cell's edge separately. Waiting on his
 zoom level or a picture.
+
+
+## 27. A job folder belongs to its course (2026-11-28)
+
+### What is wrong
+
+`printjob.folder_for` names a job `jobs/<title> <date>/` under the home,
+with no course in the name, and every course writes there. Two courses
+that build "Skill Checkpoint" on the same date write one
+`publication.toml`, the second over the first. Prior assessments finds a
+finished run's job again by rebuilding that name
+(`_job_folder_for_run`), so Reprint exactly and "Start a new run from
+these settings" on the first course's run would then read the second
+course's job. Nothing has collided -- only MAT 106 builds -- but Demo's
+run is titled "Skill Checkpoint" too, and was one date away from it on
+2026-11-28 (ROADMAP 18).
+
+The runs themselves are already apart: `runner` writes each to
+`<home>/<course>/<title>/`.
+
+What is there now (2026-11-28, counted): 24 job folders. 14 name
+MAT 106 with `[course] folder`; 10 are from before courses existed, carry
+their own `roster.toml`, and name no course.
+
+### The decision
+
+1. **A new job is written inside its course**:
+   `courses/<name>/jobs/<title> <date>/`. `folder_for` takes the course.
+   Nothing else about a job changes: the file names the course rather
+   than paths relative to itself, so where it sits does not change what
+   it says.
+2. **Finding a run's job** looks in the course first, then in the old
+   shared folder -- and takes the shared one **only if it is this
+   course's**: its `[course] folder` names this course, or it names none
+   (a job from before courses; absence means the old behaviour). A shared
+   job naming another course is refused in a sentence that says so,
+   never read.
+3. **Nothing is moved.** The old folders are what those runs were built
+   from. Moving 24 real folders to tidy up buys nothing the fallback
+   does not, and risks the record of what was printed.
+4. **One function finds a job** (`printjob.find_job`), used by Reprint
+   exactly and by reuse alike, so the rule cannot drift between them.
+5. `course.newest_job`, which offers an old job's `roster.toml` to adopt
+   when a course is created, keeps reading the shared folder: only the
+   pre-course jobs have a roster in them.
+
+6. **A twin does not copy `jobs/`**: `vault mask-course` skips every
+   subfolder, and `jobs` joins `secrets` and `scans` in `NEVER_COPY`
+   with its reason, so the report says why rather than calling it
+   unclassified. It never copied the shared folder either.

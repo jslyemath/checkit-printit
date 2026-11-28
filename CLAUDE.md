@@ -42,7 +42,7 @@ Everything with a name in it is outside every repo, under
 | path | holds |
 |---|---|
 | `courses/<name>/` | the course: `course.toml roster.toml seating.toml room.json availability.toml form.toml gradebook.toml job.toml record.db secrets/ scans/` |
-| `jobs/<title> <date>/` | a **job**: `publication.toml` and little else. **Shared by every course**: two courses with the same title and date write one folder (ROADMAP) |
+| `courses/<name>/jobs/<title> <date>/` | a **job**: `publication.toml` and little else. Found again by `printjob.find_job`, which also reads the old shared `jobs/` -- only a job naming this course or none (DESIGN 27) |
 | `<course>/<title> <date>/` | a **run**: `main.pdf main.tex manifest.toml main.pages compile.log`, a folder per skill |
 | `vaults/<course>.json` | the pseudonym table. A **sibling** of `courses/`, so masking a course folder cannot reach it. No recovery key, on purpose |
 | `name-guard.toml` | what the name guard lets through: invented courses, words cleared by him, files of common names. Real words, so never committed |

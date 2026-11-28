@@ -1315,7 +1315,7 @@ def api_print(course, _body):
         # 10/23 and the assessment still said 10/16, so the pull kept
         # re-fetching last week and every row read as current.
         "assessment": _assessment_brief(course),
-        "jobFolder": printjob_mod.folder_for(draft),
+        "jobFolder": printjob_mod.folder_for(course.name, draft),
         "versionsAvailable": versions_available,
         # Empty when the chart was read. Anything else means the table
         # is in roster order and the paper will not be.
@@ -1789,16 +1789,17 @@ def api_run_discard(course, body):
     return out
 
 
-def _job_folder_for_run(row):
-    """Where the job folder of a finished run is.
+def _job_for_run(course, row):
+    """The `publication.toml` a finished run was built from.
 
-    `run_id` is the output folder's name, which `folder_for` builds
-    from the same title and date -- so the job folder is found by
-    rebuilding the name rather than by storing a second path that
-    could go stale.
+    Found by rebuilding the folder's name from the run's title and date
+    rather than by storing a second path that could go stale; where it
+    looks, and whose job it accepts, is `printjob.find_job` (DESIGN 27).
     """
-    return printjob_mod.folder_for({"title": row["title"],
-                                    "date": row["date"]})
+    try:
+        return printjob_mod.find_job(course.name, row["title"], row["date"])
+    except printjob_mod.PrintJobError as exc:
+        raise GuiError(str(exc)) from None
 
 
 def api_run_replay(course, body):
@@ -1818,12 +1819,7 @@ def api_run_replay(course, body):
             f"({detail['output'] or 'no path recorded'}), so there is no "
             f"manifest to reprint from. Starting a new run from its "
             f"settings still works.")
-    pub = os.path.join(_job_folder_for_run(detail), "publication.toml")
-    if not os.path.isfile(pub):
-        raise GuiError(
-            f"this run's job folder no longer has a publication.toml, so "
-            f"it cannot be reprinted. Expected it beside "
-            f"{_job_folder_for_run(detail)}.")
+    pub = _job_for_run(course, detail)
     try:
         result = runner_mod.run(pub, replay=detail["output"])
     except runner_mod.BuildError as exc:
@@ -1844,11 +1840,7 @@ def api_run_reuse(course, body):
     detail = record_mod.run_detail(course.file("record"), run_id)
     if detail is None:
         raise GuiError(f"no run called {run_id!r}.")
-    pub = os.path.join(_job_folder_for_run(detail), "publication.toml")
-    if not os.path.isfile(pub):
-        raise GuiError(
-            f"this run's settings are not on disk any more. Expected a "
-            f"publication.toml in {_job_folder_for_run(detail)}.")
+    pub = _job_for_run(course, detail)
     try:
         old = pub_mod.load(pub)
     except pub_mod.PublicationError as exc:

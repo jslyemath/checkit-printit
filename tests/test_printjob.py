@@ -322,16 +322,78 @@ class TestWritingTheJob:
     def test_the_folder_is_named_for_the_title_and_date(self, space, tmp_path):
         draft = dict(printjob.load_draft(space))
         draft.update(title="Skill Checkpoint Redo", date="2026-10-02")
-        folder = printjob.folder_for(draft, root=str(tmp_path))
+        folder = printjob.folder_for(space, draft, root=str(tmp_path))
         assert os.path.basename(folder) == "Skill Checkpoint Redo 2026-10-02"
 
     def test_a_title_with_a_slash_does_not_escape_the_folder(self, space,
                                                              tmp_path):
         draft = dict(printjob.load_draft(space))
         draft.update(title="W1/W2: redo", date="2026-10-02")
-        folder = printjob.folder_for(draft, root=str(tmp_path))
+        folder = printjob.folder_for(space, draft, root=str(tmp_path))
         assert os.path.dirname(folder) == str(tmp_path)
         assert "/" not in os.path.basename(folder)
+
+
+class TestAJobBelongsToItsCourse:
+    """DESIGN 27. Two courses' runs with one title and date shared one job
+    folder, and Prior assessments found a run's job by that name."""
+
+    TITLE, DATE = "Skill Checkpoint", "2026-10-26"
+
+    def write(self, space):
+        draft = dict(printjob.load_draft(space))
+        draft.update(title=self.TITLE, date=self.DATE)
+        return printjob.write_job(space, draft, course_name=space)
+
+    def shared(self, owner):
+        """A job in the old shared folder, as written before DESIGN 27."""
+        folder = os.path.join(printjob.shared_jobs_root(),
+                              f"{self.TITLE} {self.DATE}")
+        os.makedirs(folder, exist_ok=True)
+        body = f'[course]\nfolder = "{owner}"\n' if owner else 'title = "x"\n'
+        with open(os.path.join(folder, "publication.toml"), "w",
+                  encoding="utf-8") as f:
+            f.write(body)
+        return os.path.join(folder, "publication.toml")
+
+    def test_a_new_job_is_written_inside_its_course(self, space):
+        folder = self.write(space)
+        assert os.path.dirname(folder) == printjob.jobs_root(space)
+        assert os.path.dirname(os.path.dirname(folder)) == \
+            course_mod.path_for(space)
+
+    def test_two_courses_with_one_title_and_date_do_not_share(self, space,
+                                                               bank_dir):
+        course_mod.init("Other", bank=str(bank_dir), adopt=None)
+        mine, theirs = self.write(space), self.write("Other")
+        assert mine != theirs
+        assert printjob.find_job(space, self.TITLE, self.DATE) == \
+            os.path.join(mine, "publication.toml")
+
+    def test_the_course_s_own_job_is_found_first(self, space):
+        self.shared("Other")
+        own = self.write(space)
+        assert printjob.find_job(space, self.TITLE, self.DATE) == \
+            os.path.join(own, "publication.toml")
+
+    def test_an_old_run_s_job_is_found_in_the_shared_folder(self, space):
+        path = self.shared(space)
+        assert printjob.find_job(space, self.TITLE, self.DATE) == path
+
+    def test_a_job_from_before_courses_is_still_found(self, space):
+        """It names no course: absence means the old behaviour."""
+        path = self.shared("")
+        assert printjob.find_job(space, self.TITLE, self.DATE) == path
+
+    def test_another_course_s_job_is_refused_not_read(self, space):
+        self.shared("Other")
+        with pytest.raises(printjob.PrintJobError, match="'Other'"):
+            printjob.find_job(space, self.TITLE, self.DATE)
+
+    def test_no_job_anywhere_says_where_it_looked(self, space):
+        with pytest.raises(printjob.PrintJobError,
+                           match="not on disk.*jobs.*jobs"):
+            printjob.find_job(space, self.TITLE, self.DATE)
 
 
 class TestMovingOneStudentToAnotherVersion:

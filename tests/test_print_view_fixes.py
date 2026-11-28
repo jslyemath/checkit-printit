@@ -303,6 +303,9 @@ class TestAPreviewWritesNothing:
         seen = []
         monkeypatch.setattr(gui_mod.runner_mod, "run", self.fake_run(seen))
         gui_mod._build(course, preview=True)
+        # The course's own jobs folder (DESIGN 27); the old shared one
+        # is never written now, so checking it would pass on nothing.
+        assert not os.path.exists(printjob_mod.jobs_root("P"))
         assert not (tmp_path / "jobs").exists()
         [(path, existed)] = seen
         assert existed, "the run was still handed a publication to read"
@@ -311,7 +314,8 @@ class TestAPreviewWritesNothing:
         seen = []
         monkeypatch.setattr(gui_mod.runner_mod, "run", self.fake_run(seen))
         gui_mod._build(course, preview=False)
-        assert (tmp_path / "jobs").is_dir()
+        assert os.path.isdir(printjob_mod.jobs_root("P"))
+        assert not (tmp_path / "jobs").exists(), "never the shared folder"
 
 
 class TestThePageShowsThePrintOrder:
