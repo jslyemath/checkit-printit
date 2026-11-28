@@ -376,17 +376,18 @@ def form_connect(space, url):
 @form.command(name="pull")
 @click.option("-c", "--course", "space", required=True)
 @click.option("--dry-run", is_flag=True,
-              help="Report what was found, and write nothing.")
+              help="Report what was found, and store nothing.")
 @click.option("--force", is_flag=True,
-              help="Write the roster even when some responses could not be "
-                   "placed.")
+              help="Store an empty form over the answers already stored.")
 def form_pull(space, dry_run, force):
-    """Read this assessment's responses into the roster.
+    """Store every response in the record, by the date it is for.
 
-    Scoped by the date each student confirmed, not by a time window: a form
-    accumulates responses all term, and the confirmation checkbox is what
-    says which assessment an answer is for. Where a student answered twice,
-    the later answer wins.
+    Each answer is placed on the date its student confirmed, not by a time
+    window: a form accumulates responses all term, and the confirmation
+    checkbox is what says which assessment an answer is for. Where a
+    student answered twice for one date, the later answer wins. The stored
+    answers are replaced whole, so they always say what the form says; a
+    print run imports whichever date it is for.
     """
     try:
         out = responses_mod.pull_for_course(space, write=not dry_run,
@@ -407,11 +408,8 @@ def form_pull(space, dry_run, force):
         click.echo(f"    {student.display:28} {', '.join(picked) or '(nothing)'}")
 
     if pulled.silent:
-        click.echo(f"  {len(pulled.silent)} did not answer; they will get "
-                   f"[selection] default_when_missing")
-    if pulled.stale:
-        click.echo(f"  {len(pulled.stale)} of them still had a choice from "
-                   f"an earlier assessment, which is cleared")
+        click.echo(f"  {len(pulled.silent)} did not answer; a run importing "
+                   f"this date gives them the no-choice default")
 
     # Everything below is a reason a student might not get the paper they
     # asked for, so none of it is allowed to be quiet.
@@ -436,14 +434,15 @@ def form_pull(space, dry_run, force):
         click.echo(f"  {pulled.superseded} response(s) superseded by a later "
                    f"one from the same student")
 
+    if out.dates:
+        click.echo("answers by date:")
+        for date, count in out.dates:
+            click.echo(f"  {date}  {count}")
+
     if dry_run:
-        click.echo("\ndry run -- the roster was not written.")
+        click.echo("\ndry run -- nothing was stored.")
         return
-    if not out.written:
-        raise click.ClickException(
-            "some responses could not be placed, so the roster was not "
-            "written. Fix them, or pass --force to write the rest.")
-    click.echo(f"\nwrote {out.roster_path}")
+    click.echo(f"\nstored in {out.record_path}")
     click.echo("next: build the job that names this course.")
 
 

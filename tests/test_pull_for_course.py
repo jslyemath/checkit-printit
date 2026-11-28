@@ -1,9 +1,12 @@
 """The pull, lifted out of `form pull`'s click body.
 
 What was stuck in that body was the rule, not the reporting: which skills
-count as known, what counts as trouble, the refusal to write a roster when
-something could not be placed, and the write itself. The web app's card
-calls this, so there is one copy rather than two that have to agree.
+count as known, what counts as trouble, and the write itself. The web app's
+card calls this, so there is one copy rather than two that have to agree.
+
+Since DESIGN 23 a pull stores every response in the record, by the date
+its student confirmed, as a mirror of the form -- and no longer touches the
+roster.
 
 Nothing here talks to Google. The one call that would is stubbed, which is
 the only part a test can usefully fake -- everything on either side of it
@@ -20,14 +23,15 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from checkit_printit import availability as availability_mod
 from checkit_printit import course as course_mod
 from checkit_printit import form as form_mod
+from checkit_printit import record as record_mod
 from checkit_printit import responses as responses_mod
 from checkit_printit import roster as roster_mod
 from checkit_printit.roster import Roster, Student
 
 CONFIRM, CHOOSE = "111", "222"
+DAY = "2026-10-02"
 
 
 class FakeConn:
@@ -55,23 +59,25 @@ def answer(email, when="10/2", picked=("AD",), at="2026-10-01T09:00:00Z"):
     }
 
 
+def write_roster(space, people):
+    with open(course_mod.file_in(space, "roster"), "w",
+              encoding="utf-8") as f:
+        f.write(roster_mod.to_toml(Roster(people), "test"))
+
+
 @pytest.fixture
 def course(tmp_path, monkeypatch, bank_dir):
     monkeypatch.setenv("CHECKIT_PRINTIT_HOME", str(tmp_path))
     course_mod.init("P", bank=str(bank_dir), adopt=None)
-
-    people = Roster([
+    write_roster("P", [
         Student(name="Ada Lovelace", skills=[], sid="806001",
                 email="ada@example.edu"),
         Student(name="Grace Hopper", skills=[], sid="806002",
                 email="grace@example.edu"),
     ])
-    with open(course_mod.file_in("P", "roster"), "w", encoding="utf-8") as f:
-        f.write(roster_mod.to_toml(people, "test"))
-
     from checkit_printit import availability as availability_mod
     availability_mod.set_assessment(course_mod.file_in("P", "availability"),
-                                    name="Checkpoint", date="2026-10-02")
+                                    name="Checkpoint", date=DAY)
     monkeypatch.setattr(form_mod, "load", lambda path: FakeConn())
     return "P"
 
@@ -81,15 +87,15 @@ def responding(monkeypatch, *answers):
                         lambda conn, what: {"responses": list(answers)})
 
 
-def skills_now(space):
-    return {s.display: list(s.skills)
-            for s in roster_mod.load(course_mod.file_in(space, "roster"))}
+def stored(space, date=DAY):
+    """{student key: skills} the record holds for one date."""
+    return {k: v["skills"] for k, v in record_mod.responses_on(
+        course_mod.file_in(space, "record"), date).items()}
 
 
-def dates_now(space):
-    """What each student's choices are recorded as being *for*."""
-    return {s.display: s.chose_for
-            for s in roster_mod.load(course_mod.file_in(space, "roster"))}
+def roster_bytes(space):
+    with open(course_mod.file_in(space, "roster"), "rb") as f:
+        return f.read()
 
 
 class TestItRefusesBeforeItTries:
@@ -108,237 +114,86 @@ class TestItRefusesBeforeItTries:
             responses_mod.pull_for_course(course)
 
 
-class TestTheHappyPull:
-    def test_it_writes_what_was_chosen(self, course, monkeypatch):
+class TestTheMirror:
+    def test_it_stores_what_was_chosen(self, course, monkeypatch):
         responding(monkeypatch, answer("ada@example.edu", picked=["AD", "SU"]))
         out = responses_mod.pull_for_course(course)
         assert out.written is True
-        assert skills_now(course)["Ada Lovelace"] == ["AD", "SU"]
+        assert stored(course) == {"806001": ["AD", "SU"]}
 
-    def test_the_silent_are_named(self, course, monkeypatch):
-        """This used to be called "leaves the silent alone" and assert
-        that a silent student's skills were `[]` afterwards -- which
-        the fixture had made them before the pull ran, so it passed
-        whether they were kept or cleared. See the test below for the
-        case it could not see."""
-        responding(monkeypatch, answer("ada@example.edu"))
-        out = responses_mod.pull_for_course(course)
-        assert skills_now(course)["Grace Hopper"] == []
-        assert [s.display for s in out.pulled.silent] == ["Grace Hopper"]
-
-    def test_a_silent_students_earlier_choice_is_cleared(self, course,
-                                                         monkeypatch):
-        """`skills` means "what this student chose for the assessment
-        being prepared". Somebody who did not answer chose nothing.
-
-        Keeping last week's answer made `default_when_missing` dead
-        for exactly the students it exists for, while the pull said
-        they would get it. On the first real run that was 17 students
-        and 51 papers nobody had asked for.
-        """
-        stale = Roster([
-            Student(name="Ada Lovelace", skills=[], sid="806001",
-                    email="ada@example.edu"),
-            Student(name="Grace Hopper", skills=["W5", "W6", "W7"],
-                    sid="806002", email="grace@example.edu"),
-        ])
-        with open(course_mod.file_in(course, "roster"), "w",
-                  encoding="utf-8") as f:
-            f.write(roster_mod.to_toml(stale, "test"))
-
-        responding(monkeypatch, answer("ada@example.edu"))
-        out = responses_mod.pull_for_course(course)
-        assert skills_now(course)["Grace Hopper"] == []
-        assert [s.display for s in out.pulled.stale] == ["Grace Hopper"]
-
-    def test_nothing_is_called_stale_that_was_already_empty(self, course,
-                                                            monkeypatch):
-        """The count is reported to the instructor, so it has to mean
-        "a choice was thrown away" and not "somebody was silent"."""
-        responding(monkeypatch, answer("ada@example.edu"))
-        out = responses_mod.pull_for_course(course)
-        assert out.pulled.silent and not out.pulled.stale
-
-    def test_a_dropped_student_is_left_exactly_as_they_are(self, course,
-                                                            monkeypatch):
-        """`silent` is the people who could have answered, so it skips
-        the dropped -- and the clearing has to skip them too. Their
-        row is a record of a term that happened, and the print record
-        still refers to it.
-
-        Found by mutation: changing the guard to clear *everyone* who
-        did not answer broke nothing, because every student in the
-        fixture was active and so the two populations were the same.
-        """
-        people = Roster([
-            Student(name="Ada Lovelace", skills=[], sid="806001",
-                    email="ada@example.edu"),
-            Student(name="Grace Hopper", skills=["W5", "W6"], sid="806002",
-                    email="grace@example.edu", dropped=True),
-        ])
-        with open(course_mod.file_in(course, "roster"), "w",
-                  encoding="utf-8") as f:
-            f.write(roster_mod.to_toml(people, "test"))
-
-        responding(monkeypatch, answer("ada@example.edu"))
-        out = responses_mod.pull_for_course(course)
-        assert skills_now(course)["Grace Hopper"] == ["W5", "W6"]
-        assert [s.display for s in out.pulled.silent] == []
-
-    def test_the_dry_run_clears_nothing(self, course, monkeypatch):
-        stale = Roster([
-            Student(name="Ada Lovelace", skills=[], sid="806001",
-                    email="ada@example.edu"),
-            Student(name="Grace Hopper", skills=["W5"], sid="806002",
-                    email="grace@example.edu"),
-        ])
-        with open(course_mod.file_in(course, "roster"), "w",
-                  encoding="utf-8") as f:
-            f.write(roster_mod.to_toml(stale, "test"))
-        responding(monkeypatch, answer("ada@example.edu"))
-        responses_mod.pull_for_course(course, write=False)
-        assert skills_now(course)["Grace Hopper"] == ["W5"]
-
-
-class TestAChoiceCarriesItsDate:
-    """`skills` alone cannot be told from last week's `skills`.
-
-    On 2026-10-23 the roster still held 10/16's answers, byte-identical
-    to what had printed that day, because the assessment date had not
-    been moved on and the pull re-fetched the same responses. Every
-    surface read them as current. The same thing had happened on 10/16.
-    `chose_for` is what makes the difference visible.
-    """
-
-    def test_a_pull_dates_what_it_writes(self, course, monkeypatch):
-        responding(monkeypatch, answer("ada@example.edu", picked=["AD"]))
+    def test_the_roster_is_not_touched(self, course, monkeypatch):
+        """The roster is the course, written by an import or by hand; what
+        a student chose belongs to one date (DESIGN 23)."""
+        before = roster_bytes(course)
+        responding(monkeypatch, answer("ada@example.edu"),
+                   answer("grace@example.edu", when="9/18"))
         responses_mod.pull_for_course(course)
-        assert dates_now(course)["Ada Lovelace"] == datetime.date(2026, 10, 2)
+        assert roster_bytes(course) == before
 
-    def test_every_written_choice_carries_the_scoped_date(self, course,
-                                                          monkeypatch):
-        """The invariant the Print tab leans on: after a pull, nobody
-        holds skills without a date, and no date disagrees with the
-        assessment that was pulled."""
+    def test_every_date_is_kept(self, course, monkeypatch):
         responding(monkeypatch,
                    answer("ada@example.edu", picked=["AD"]),
-                   answer("grace@example.edu", picked=["SU"]))
+                   answer("ada@example.edu", when="9/18", picked=["SU"],
+                          at="2026-09-15T09:00:00Z"))
         out = responses_mod.pull_for_course(course)
-        day = availability_mod.as_date(out.date)
-        people = roster_mod.load(course_mod.file_in(course, "roster"))
-        for student in people:
-            if student.skills:
-                assert student.chose_for == day, student.display
+        assert stored(course) == {"806001": ["AD"]}
+        assert stored(course, "2026-09-18") == {"806001": ["SU"]}
+        assert out.dates == [(DAY, 1), ("2026-09-18", 1)]
 
-    def test_clearing_a_silent_student_clears_the_date_too(self, course,
-                                                           monkeypatch):
-        """Otherwise the roster grows a student with no skills and a
-        date saying those absent skills are current, which is worse
-        than either piece of it alone."""
-        responding(monkeypatch, answer("grace@example.edu", picked=["SU"]))
-        responses_mod.pull_for_course(course)
-        assert dates_now(course)["Grace Hopper"] == datetime.date(2026, 10, 2)
-
-        # Grace goes quiet; Ada answers instead.
-        responding(monkeypatch, answer("ada@example.edu", picked=["AD"]))
-        responses_mod.pull_for_course(course)
-        assert skills_now(course)["Grace Hopper"] == []
-        assert dates_now(course)["Grace Hopper"] is None
-
-    def test_answering_and_picking_nothing_is_still_dated(self, course,
-                                                          monkeypatch):
-        """Different from silence, and the date is what says so: this
-        student did answer, for this assessment, and chose nothing."""
-        responding(monkeypatch,
-                   answer("ada@example.edu", picked=[]),
+    def test_an_answer_deleted_from_the_form_leaves_the_record(
+            self, course, monkeypatch):
+        """A mirror, not an accumulation: an answer lingering after its
+        response was deleted would be a wrong paper."""
+        responding(monkeypatch, answer("ada@example.edu"),
                    answer("grace@example.edu", picked=["SU"]))
         responses_mod.pull_for_course(course)
-        assert skills_now(course)["Ada Lovelace"] == []
-        assert dates_now(course)["Ada Lovelace"] == datetime.date(2026, 10, 2)
+        responding(monkeypatch, answer("ada@example.edu"))
+        responses_mod.pull_for_course(course)
+        assert stored(course) == {"806001": ["AD"]}
 
+    def test_a_later_answer_replaces_an_earlier_one(self, course, monkeypatch):
+        responding(monkeypatch,
+                   answer("ada@example.edu", picked=["AD"],
+                          at="2026-10-01T09:00:00Z"),
+                   answer("ada@example.edu", picked=["SU"],
+                          at="2026-10-01T11:00:00Z"))
+        out = responses_mod.pull_for_course(course)
+        assert stored(course) == {"806001": ["SU"]}
+        assert out.pulled.superseded == 1
 
-class TestTheDateSurvivesTheFile:
-    def test_it_round_trips_through_toml(self, tmp_path):
-        people = Roster([Student(name="Ada", skills=["AD"],
-                                 chose_for=datetime.date(2026, 10, 23))])
-        path = tmp_path / "r.toml"
-        path.write_text(roster_mod.to_toml(people, "test"), encoding="utf-8")
-        assert "chose_for = 2026-10-23" in path.read_text(encoding="utf-8")
-        back = list(roster_mod.load(str(path)))[0]
-        assert back.chose_for == datetime.date(2026, 10, 23)
+    def test_answering_and_picking_nothing_is_stored(self, course,
+                                                     monkeypatch):
+        """Different from silence: this student did answer, for this
+        date, and chose nothing."""
+        responding(monkeypatch, answer("ada@example.edu", picked=[]))
+        responses_mod.pull_for_course(course)
+        assert stored(course) == {"806001": []}
 
-    def test_a_roster_written_before_the_field_existed_reads_as_unknown(
-            self, tmp_path):
-        """None, not today. Every roster on disk the day this shipped
-        had choices and no date, and reading those as current would
-        have made the whole field decorative."""
-        path = tmp_path / "r.toml"
-        path.write_text('[[student]]\nname = "Ada"\nskills = ["AD"]\n',
-                        encoding="utf-8")
-        student = list(roster_mod.load(str(path)))[0]
-        assert student.skills == ["AD"]
-        assert student.chose_for is None
+    def test_the_silent_are_named(self, course, monkeypatch):
+        responding(monkeypatch, answer("ada@example.edu"))
+        out = responses_mod.pull_for_course(course)
+        assert [s.display for s in out.pulled.silent] == ["Grace Hopper"]
 
-    def test_an_unreadable_date_is_refused_not_ignored(self, tmp_path):
-        """Absent means unknown and is reported as such. Unreadable
-        would otherwise collapse into the same thing and hide a typo."""
-        path = tmp_path / "r.toml"
-        path.write_text('[[student]]\nname = "Ada"\nskills = []\n'
-                        'chose_for = "last tuesday"\n', encoding="utf-8")
-        with pytest.raises(roster_mod.RosterError, match="chose_for"):
-            roster_mod.load(str(path))
-
-
-class TestAPullThatMatchesNobody:
-    """Now that a pull clears the silent, a date nobody confirmed
-    would empty every choice on the roster at once. The likeliest
-    cause is the wrong date and the likeliest moment is the morning
-    of, so it is refused rather than performed."""
-
-    def test_it_refuses_to_write(self, course, monkeypatch):
-        responding(monkeypatch, answer("ada@example.edu", when="9/18"))
-        with pytest.raises(responses_mod.ResponseError, match="cleared"):
-            responses_mod.pull_for_course(course)
-
-    def test_the_roster_is_untouched_by_the_refusal(self, course,
-                                                    monkeypatch):
-        stale = Roster([
-            Student(name="Ada Lovelace", skills=["W1"], sid="806001",
+    def test_a_dropped_student_is_not_silent(self, course, monkeypatch):
+        write_roster(course, [
+            Student(name="Ada Lovelace", skills=[], sid="806001",
                     email="ada@example.edu"),
-            Student(name="Grace Hopper", skills=["W5"], sid="806002",
-                    email="grace@example.edu"),
+            Student(name="Grace Hopper", skills=[], sid="806002",
+                    email="grace@example.edu", dropped=True),
         ])
-        with open(course_mod.file_in(course, "roster"), "w",
-                  encoding="utf-8") as f:
-            f.write(roster_mod.to_toml(stale, "test"))
-        responding(monkeypatch, answer("ada@example.edu", when="9/18"))
-        with pytest.raises(responses_mod.ResponseError):
-            responses_mod.pull_for_course(course)
-        assert skills_now(course)["Ada Lovelace"] == ["W1"]
-        assert skills_now(course)["Grace Hopper"] == ["W5"]
+        responding(monkeypatch, answer("ada@example.edu"))
+        out = responses_mod.pull_for_course(course)
+        assert out.pulled.silent == []
 
-    def test_force_goes_through(self, course, monkeypatch):
-        """Because clearing everybody is occasionally what is wanted
-        -- a cancelled assessment -- and the refusal must be an
-        obstacle, not a wall."""
-        stale = Roster([
-            Student(name="Ada Lovelace", skills=["W1"], sid="806001",
-                    email="ada@example.edu"),
-        ])
-        with open(course_mod.file_in(course, "roster"), "w",
-                  encoding="utf-8") as f:
-            f.write(roster_mod.to_toml(stale, "test"))
-        responding(monkeypatch, answer("ada@example.edu", when="9/18"))
-        responses_mod.pull_for_course(course, force=True)
-        assert skills_now(course)["Ada Lovelace"] == []
 
-    def test_the_dry_run_is_not_refused(self, course, monkeypatch):
-        """It writes nothing, so there is nothing to protect -- and
-        seeing what a wrong date would do is exactly how somebody
-        finds out it is the wrong date."""
-        responding(monkeypatch, answer("ada@example.edu", when="9/18"))
+class TestTheDryRun:
+    def test_it_decides_everything_and_stores_nothing(self, course,
+                                                      monkeypatch):
+        responding(monkeypatch, answer("ada@example.edu", picked=["AD"]))
         out = responses_mod.pull_for_course(course, write=False)
-        assert out.pulled.out_of_scope == 1
+        assert out.pulled.answered == 1
+        assert out.written is False
+        assert stored(course) == {}, "it stored anyway"
 
     def test_the_counts_come_off_the_outcome(self, course, monkeypatch):
         """Every number the CLI used to compute inline, so the web app does
@@ -353,80 +208,167 @@ class TestAPullThatMatchesNobody:
         assert out.assessment == "Checkpoint"
         assert out.known_from_bank is True
 
-    def test_a_later_answer_replaces_an_earlier_one(self, course, monkeypatch):
-        responding(monkeypatch,
-                   answer("ada@example.edu", picked=["AD"],
-                          at="2026-10-01T09:00:00Z"),
-                   answer("ada@example.edu", picked=["SU"],
-                          at="2026-10-01T11:00:00Z"))
-        out = responses_mod.pull_for_course(course)
-        assert skills_now(course)["Ada Lovelace"] == ["SU"]
-        assert out.pulled.superseded == 1
 
+class TestAnEmptyForm:
+    """A form that suddenly holds nothing is likelier a fault than a fact,
+    and mirroring it would erase every stored answer."""
 
-class TestTheDryRun:
-    def test_it_decides_everything_and_writes_nothing(self, course,
-                                                      monkeypatch):
-        responding(monkeypatch, answer("ada@example.edu", picked=["AD"]))
-        out = responses_mod.pull_for_course(course, write=False)
-        assert out.pulled.answered == 1
-        assert out.written is False
-        assert skills_now(course)["Ada Lovelace"] == [], "it wrote anyway"
+    def test_it_is_refused_over_stored_answers(self, course, monkeypatch):
+        responding(monkeypatch, answer("ada@example.edu"))
+        responses_mod.pull_for_course(course)
+        responding(monkeypatch)
+        with pytest.raises(responses_mod.ResponseError, match="--force"):
+            responses_mod.pull_for_course(course)
+        assert stored(course) == {"806001": ["AD"]}
+
+    def test_force_mirrors_it(self, course, monkeypatch):
+        responding(monkeypatch, answer("ada@example.edu"))
+        responses_mod.pull_for_course(course)
+        responding(monkeypatch)
+        responses_mod.pull_for_course(course, force=True)
+        assert stored(course) == {}
+
+    def test_a_new_course_with_an_empty_form_is_fine(self, course,
+                                                     monkeypatch):
+        """Nothing to erase, so nothing to refuse."""
+        responding(monkeypatch)
+        assert responses_mod.pull_for_course(course).written is True
 
 
 class TestTrouble:
-    """Everything here is a reason a student might not get the paper they
-    asked for, so a pull that hits one does not quietly write the rest."""
+    """Reasons a student might not get the paper they asked for. Reported
+    on every pull, and no longer a reason to store nothing: a pull keeps
+    every date, so one bad response would block every pull after it."""
 
-    def test_an_address_nobody_has_is_trouble(self, course, monkeypatch):
-        responding(monkeypatch, answer("someone.else@example.edu"))
+    def test_an_address_nobody_has_is_reported(self, course, monkeypatch):
+        responding(monkeypatch, answer("someone.else@example.edu"),
+                   answer("ada@example.edu"))
         out = responses_mod.pull_for_course(course)
         assert out.trouble is True
         assert out.pulled.unknown_emails == ["someone.else@example.edu"]
+        assert out.written is True
+        assert stored(course) == {"806001": ["AD"]}
 
-    def test_an_answer_naming_no_real_skill_is_trouble(self, course,
-                                                       monkeypatch):
+    def test_an_answer_naming_no_real_skill_is_reported_and_kept(
+            self, course, monkeypatch):
+        """Kept on the row, so the build refuses that student."""
         responding(monkeypatch,
-                   answer("ada@example.edu", picked=["Something else"]))
+                   answer("ada@example.edu", picked=["AD", "Something else"]))
         out = responses_mod.pull_for_course(course)
         assert out.trouble is True
         assert out.pulled.unrecognised == [("ada@example.edu",
                                             "Something else")]
-
-    def test_trouble_means_nothing_is_written(self, course, monkeypatch):
-        responding(monkeypatch,
-                   answer("ada@example.edu", picked=["AD"]),
-                   answer("nobody@example.edu", picked=["AD"]))
-        out = responses_mod.pull_for_course(course)
-        assert out.written is False
-        assert skills_now(course)["Ada Lovelace"] == [], \
-            "the good response was written despite the bad one"
-
-    def test_it_is_returned_rather_than_raised(self, course, monkeypatch):
-        """The caller is holding the detail. A refusal with none of it
-        attached sends you looking for a problem it already knows about."""
-        responding(monkeypatch, answer("nobody@example.edu"))
-        out = responses_mod.pull_for_course(course)
-        assert out.trouble and not out.written
-
-    def test_force_writes_the_rest(self, course, monkeypatch):
-        responding(monkeypatch,
-                   answer("ada@example.edu", picked=["AD"]),
-                   answer("nobody@example.edu", picked=["AD"]))
-        out = responses_mod.pull_for_course(course, force=True)
-        assert out.written is True
-        assert skills_now(course)["Ada Lovelace"] == ["AD"]
+        held = record_mod.responses_on(course_mod.file_in(course, "record"),
+                                       DAY)
+        assert held["806001"] == {"skills": ["AD"],
+                                  "unknown": ["Something else"]}
 
     def test_a_response_for_another_day_is_not_trouble(self, course,
                                                        monkeypatch):
-        """It is somebody answering early or late, not a fault, and it must
-        not block the rest of the class."""
         responding(monkeypatch,
                    answer("ada@example.edu", picked=["AD"]),
                    answer("grace@example.edu", when="9/18"))
         out = responses_mod.pull_for_course(course)
         assert out.trouble is False and out.written is True
         assert out.pulled.out_of_scope == 1
+
+
+class TestAnImport:
+    """`answers_on`: what a run importing one date reads."""
+
+    def path(self, space):
+        return course_mod.file_in(space, "record")
+
+    def test_the_record_s_answers_for_the_date(self, course, monkeypatch):
+        responding(monkeypatch, answer("ada@example.edu", picked=["SU"]),
+                   answer("grace@example.edu", when="9/18"))
+        responses_mod.pull_for_course(course)
+        people = roster_mod.load(course_mod.file_in(course, "roster"))
+        assert responses_mod.answers_on(self.path(course), people, DAY) \
+            == {"806001": (["SU"], [])}
+
+    def test_the_roster_s_old_answers_count_for_their_own_date(self, course):
+        """Written by pulls before DESIGN 23: one more dated set."""
+        people = Roster([
+            Student(name="Ada Lovelace", skills=["AD"], sid="806001",
+                    chose_for=datetime.date(2026, 10, 2)),
+            Student(name="Grace Hopper", skills=["SU"], sid="806002",
+                    chose_for=datetime.date(2026, 9, 25)),
+            Student(name="Alan Turing", skills=["SU"], sid="806003"),
+        ])
+        assert responses_mod.answers_on(self.path(course), people, DAY) \
+            == {"806001": (["AD"], [])}
+
+    def test_the_record_wins_over_the_roster_for_one_student_and_date(
+            self, course, monkeypatch):
+        write_roster(course, [
+            Student(name="Ada Lovelace", skills=["AD"], sid="806001",
+                    email="ada@example.edu",
+                    chose_for=datetime.date(2026, 10, 2)),
+        ])
+        responding(monkeypatch, answer("ada@example.edu", picked=["SU"]))
+        responses_mod.pull_for_course(course)
+        people = roster_mod.load(course_mod.file_in(course, "roster"))
+        assert responses_mod.answers_on(self.path(course), people, DAY) \
+            == {"806001": (["SU"], [])}
+
+    def test_the_dates_for_the_dropdown(self, course, monkeypatch):
+        write_roster(course, [
+            Student(name="Ada Lovelace", skills=["AD"], sid="806001",
+                    email="ada@example.edu",
+                    chose_for=datetime.date(2026, 9, 11)),
+            Student(name="Grace Hopper", skills=[], sid="806002",
+                    email="grace@example.edu"),
+        ])
+        responding(monkeypatch, answer("ada@example.edu"),
+                   answer("grace@example.edu"),
+                   answer("grace@example.edu", when="9/18",
+                          at="2026-09-15T09:00:00Z"))
+        responses_mod.pull_for_course(course)
+        people = roster_mod.load(course_mod.file_in(course, "roster"))
+        assert responses_mod.answered_dates(self.path(course), people) == [
+            (DAY, 2), ("2026-09-18", 1), ("2026-09-11", 1)]
+
+    def test_a_course_with_no_record_creates_none_by_asking(self, course):
+        """A build must not leave a database behind by asking."""
+        path = self.path(course)
+        assert not os.path.exists(path)
+        assert responses_mod.answers_on(path, Roster([]), DAY) == {}
+        assert responses_mod.answered_dates(path, Roster([])) == []
+        assert not os.path.exists(path)
+
+
+class TestTheRosterStillReadsItsOldDates:
+    """No pull writes `chose_for` now, but rosters carry it from pulls
+    before DESIGN 23, and `answers_on` reads it."""
+
+    def test_it_round_trips_through_toml(self, tmp_path):
+        people = Roster([Student(name="Ada", skills=["AD"],
+                                 chose_for=datetime.date(2026, 10, 23))])
+        path = tmp_path / "r.toml"
+        path.write_text(roster_mod.to_toml(people, "test"), encoding="utf-8")
+        assert "chose_for = 2026-10-23" in path.read_text(encoding="utf-8")
+        back = list(roster_mod.load(str(path)))[0]
+        assert back.chose_for == datetime.date(2026, 10, 23)
+
+    def test_a_roster_written_before_the_field_existed_reads_as_unknown(
+            self, tmp_path):
+        """None, not today -- and an undated answer counts for no date."""
+        path = tmp_path / "r.toml"
+        path.write_text('[[student]]\nname = "Ada"\nskills = ["AD"]\n',
+                        encoding="utf-8")
+        student = list(roster_mod.load(str(path)))[0]
+        assert student.skills == ["AD"]
+        assert student.chose_for is None
+
+    def test_an_unreadable_date_is_refused_not_ignored(self, tmp_path):
+        """Absent means unknown. Unreadable would otherwise collapse into
+        the same thing and hide a typo."""
+        path = tmp_path / "r.toml"
+        path.write_text('[[student]]\nname = "Ada"\nskills = []\n'
+                        'chose_for = "last tuesday"\n', encoding="utf-8")
+        with pytest.raises(roster_mod.RosterError, match="chose_for"):
+            roster_mod.load(str(path))
 
 
 class TestTheViewCallsTheSameThing:
@@ -436,15 +378,17 @@ class TestTheViewCallsTheSameThing:
 
     def test_it_returns_the_pull_and_the_refreshed_table(self, course,
                                                          monkeypatch):
-        """A pull rewrites the roster and the table underneath is showing
-        it, so the view would otherwise draw last week's choices until
-        something else happened to reload."""
+        """A pull changes the stored answers and the table underneath is
+        showing them, so the view would otherwise draw the old ones until
+        something else happened to reload. Every date's answers come back,
+        so Import choices can be changed on screen without asking again."""
         from checkit_printit import gui as gui_mod
         responding(monkeypatch, answer("ada@example.edu", picked=["AD"]))
         out = gui_mod.api_print_pull(gui_mod.Course(course), {"write": True})
         assert out["pull"]["written"] is True
-        shown = {s["display"]: s["chose"] for s in out["print"]["students"]}
-        assert shown["Ada Lovelace"] == ["AD"]
+        assert out["print"]["answers"] == {
+            DAY: {"806001": {"skills": ["AD"], "unknown": []}}}
+        assert out["print"]["importDates"] == [{"date": DAY, "answered": 1}]
 
     def test_a_refusal_arrives_as_a_gui_error(self, course, monkeypatch):
         from checkit_printit import gui as gui_mod

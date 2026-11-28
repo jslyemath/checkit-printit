@@ -60,68 +60,118 @@ class TestTheConfirmedDate:
         assert r.confirmed_date(["I understand."]) is None
 
 
-class TestScoping:
-    """A form accumulates responses all term. The confirmation is the key."""
+class TestTheYear:
+    """The form says "9/25"; the year is the one nearest the moment the
+    response was sent (DESIGN 23)."""
 
-    def test_only_the_matching_date_is_kept(self):
-        rows = [answer("a@x", "2026-09-20T10:00:00", confirmed="Friday, 9/25"),
-                answer("b@x", "2026-09-20T10:00:00", confirmed="Friday, 9/18")]
-        kept, unconfirmed = r.for_assessment(rows, CONFIRM, "2026-09-25")
-        assert [k["email"] for k in kept] == ["a@x"]
-        assert unconfirmed == []
+    def at(self, text):
+        import datetime
+        return datetime.datetime.fromisoformat(text)
 
-    def test_a_response_that_ticked_nothing_is_set_aside_not_dropped(self):
-        row = answer("a@x", "2026-09-20T10:00:00")
+    def test_the_ordinary_case(self):
+        import datetime
+        assert r.dated((9, 25), self.at("2026-09-20T10:00:00")) \
+            == datetime.date(2026, 9, 25)
+
+    def test_december_answering_for_january_is_next_year(self):
+        import datetime
+        assert r.dated((1, 8), self.at("2026-12-18T10:00:00")) \
+            == datetime.date(2027, 1, 8)
+
+    def test_january_answering_for_december_is_last_year(self):
+        """Late, but still placed on the day it names."""
+        import datetime
+        assert r.dated((12, 18), self.at("2027-01-03T10:00:00")) \
+            == datetime.date(2026, 12, 18)
+
+    def test_a_day_no_year_has_is_no_date(self):
+        assert r.dated((2, 30), self.at("2026-02-20T10:00:00")) is None
+        assert r.dated((13, 1), self.at("2026-02-20T10:00:00")) is None
+
+
+class TestEveryDate:
+    """A pull keeps every date, one answer per student and date."""
+
+    def all(self, rows, roster=None):
+        return r.collect_all(rows, roster or roster_of(ADA, BOB), ITEMS, KNOWN)
+
+    def test_each_date_is_kept(self):
+        out = self.all([
+            answer("ada@example.edu", "2026-09-20T10:00:00",
+                   confirmed="Friday, 9/25", picked=("W1",)),
+            answer("ada@example.edu", "2026-09-14T10:00:00",
+                   confirmed="Friday, 9/18", picked=("W2",))])
+        assert {k: v["skills"] for k, v in out.rows.items()} == {
+            ("806001", "2026-09-25"): ["W1"],
+            ("806001", "2026-09-18"): ["W2"]}
+        assert out.dates() == [("2026-09-25", 1), ("2026-09-18", 1)]
+
+    def test_a_response_that_ticked_nothing_is_counted_not_placed(self):
+        row = answer("ada@example.edu", "2026-09-20T10:00:00")
         row["answers"][CONFIRM] = []
-        kept, unconfirmed = r.for_assessment([row], CONFIRM, "2026-09-25")
-        assert kept == [] and len(unconfirmed) == 1
-
-    def test_the_year_is_not_compared(self):
-        """What the retired script did: month and day. A form does not span
-        a year within one term, and narrowing it silently would be worse."""
-        rows = [answer("a@x", "2026-09-20T10:00:00", confirmed="Friday, 9/25")]
-        kept, _ = r.for_assessment(rows, CONFIRM, "2027-09-25")
-        assert len(kept) == 1
-
-    def test_no_assessment_date_is_an_error_not_an_empty_pull(self):
-        with pytest.raises(r.ResponseError, match="skills set"):
-            r.for_assessment([], CONFIRM, "")
+        out = self.all([row])
+        assert out.rows == {} and out.unconfirmed == 1
 
     def test_the_confirmation_is_found_by_id_not_position(self):
         """`getItems(CHECKBOX)[1]` is how the old script did it, and one
         inserted header retargeted every write."""
-        row = answer("a@x", "2026-09-20T10:00:00")
+        row = answer("ada@example.edu", "2026-09-20T10:00:00")
         row["answers"] = {"9999": row["answers"][CONFIRM]}
-        kept, unconfirmed = r.for_assessment([row], CONFIRM, "2026-09-25")
-        assert kept == [] and len(unconfirmed) == 1
+        out = self.all([row])
+        assert out.rows == {} and out.unconfirmed == 1
 
-
-class TestLatestWins:
-    def test_the_most_recent_response_is_the_one_kept(self):
-        rows = [answer("a@x", "2026-09-20T09:00:00", picked=("W1",)),
-                answer("a@x", "2026-09-20T17:00:00", picked=("W2",))]
-        newest, superseded = r.latest_per_email(rows)
-        assert superseded == 1
-        assert newest["a@x"]["answers"][CHOOSE] == ["W2 - I can do W2 things"]
+    def test_the_latest_for_a_student_and_date_wins(self):
+        out = self.all([
+            answer("ada@example.edu", "2026-09-20T09:00:00", picked=("W1",)),
+            answer("ada@example.edu", "2026-09-20T17:00:00", picked=("W2",))])
+        assert out.rows[("806001", "2026-09-25")]["skills"] == ["W2"]
+        assert out.superseded["2026-09-25"] == 1
 
     def test_order_in_the_list_does_not_decide_it(self):
         """A test that passed by luck once before, because the input happened
         to be sorted."""
-        rows = [answer("a@x", "2026-09-20T17:00:00", picked=("W2",)),
-                answer("a@x", "2026-09-20T09:00:00", picked=("W1",))]
-        newest, _ = r.latest_per_email(rows)
-        assert newest["a@x"]["answers"][CHOOSE] == ["W2 - I can do W2 things"]
+        out = self.all([
+            answer("ada@example.edu", "2026-09-20T17:00:00", picked=("W2",)),
+            answer("ada@example.edu", "2026-09-20T09:00:00", picked=("W1",))])
+        assert out.rows[("806001", "2026-09-25")]["skills"] == ["W2"]
+
+    def test_two_addresses_of_one_student_are_one_answer(self):
+        """The latest won per *address* before, so a student who answered
+        once from each of two addresses counted twice."""
+        out = self.all([
+            answer("bo@example.edu", "2026-09-20T09:00:00", picked=("W1",)),
+            answer("bo.m@other.example.edu", "2026-09-20T17:00:00",
+                   picked=("W2",))])
+        assert list(out.rows) == [("806002", "2026-09-25")]
+        assert out.rows[("806002", "2026-09-25")]["skills"] == ["W2"]
 
     def test_addresses_differing_only_in_case_are_one_student(self):
-        rows = [answer("A@X", "2026-09-20T09:00:00", picked=("W1",)),
-                answer("a@x", "2026-09-20T17:00:00", picked=("W2",))]
-        newest, superseded = r.latest_per_email(rows)
-        assert len(newest) == 1 and superseded == 1
+        out = self.all([
+            answer("ADA@example.edu", "2026-09-20T09:00:00", picked=("W1",)),
+            answer("ada@example.edu", "2026-09-20T17:00:00", picked=("W2",))])
+        assert len(out.rows) == 1
+
+    def test_an_option_naming_no_skill_is_kept_on_the_row(self):
+        """Stored beside the skills it did name, so the build can refuse
+        that student rather than print a paper short of one."""
+        row = answer("ada@example.edu", "2026-09-20T09:00:00")
+        row["answers"][CHOOSE] = ["W1 - a", "ZZ9 - retired last year"]
+        got = self.all([row]).rows[("806001", "2026-09-25")]
+        assert got["skills"] == ["W1"]
+        assert got["unknown"] == ["ZZ9 - retired last year"]
+
+    def test_no_address_is_in_what_is_stored(self):
+        """The key joins; nothing needs the address after the match. The
+        columns are the ones `pull_for_course` hands the record."""
+        out = self.all([answer("ada@example.edu", "2026-09-20T09:00:00")])
+        row = next(iter(out.rows.values()))
+        stored = {k: row[k] for k in ("sid", "date", "skills", "unknown",
+                                      "submitted")}
+        assert "ada@example.edu" not in repr(stored)
 
     def test_an_unreadable_timestamp_is_a_sentence(self):
-        rows = [answer("a@x", "not a date")]
         with pytest.raises(r.ResponseError, match="unreadable timestamp"):
-            r.latest_per_email(rows)
+            self.all([answer("ada@example.edu", "not a date")])
 
 
 class TestRecoveringTheSlug:
@@ -207,14 +257,14 @@ class TestCollecting:
 
 class TestTheRefusalNamesBothFrontEnds:
     def test_an_unset_date_points_at_the_tab_as_well_as_the_cli(self):
-        """`responses.for_assessment` is reached from the Pull button
-        and from the command, and it used to name only
-        `skills set --date` -- sending somebody who is looking at a
-        Skills tab with a date field on it away to a terminal."""
+        """`responses.summary` is reached from the Pull button and from
+        the command, and it used to name only `skills set --date` --
+        sending somebody who is looking at a Skills tab with a date field
+        on it away to a terminal."""
         import pytest
         from checkit_printit import responses as responses_mod
         with pytest.raises(responses_mod.ResponseError) as caught:
-            responses_mod.for_assessment([], "item1", None)
+            responses_mod.summary(responses_mod.Collected(), [], None)
         said = str(caught.value)
         assert "Skills tab" in said
         assert "skills set --date" in said

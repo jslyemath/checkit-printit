@@ -20,7 +20,15 @@ is the only place an outcome is ever read from.
 It also does not feed back into printing. Recording is a side effect of a
 build, never an input to one -- that is what keeps the print path a function
 of its inputs.
+
+**One exception, and only one: `response`.** It is not a record of what
+printing did but of what students asked for -- the form's answers, one row
+per student and date (DESIGN 23). It is an input to a build in exactly the
+way the roster is, and lives here rather than in a TOML file because the
+tool writes it, not a person.
 """
+
+import json
 
 import datetime
 import os
@@ -174,6 +182,24 @@ CREATE TABLE IF NOT EXISTS mailed (
     outcome TEXT NOT NULL,
     address TEXT NOT NULL,
     sent    TEXT NOT NULL
+);
+
+-- What each student asked for on the form, per date (DESIGN 23). Not a
+-- record of printing: an input, as the roster is. See the module's
+-- opening. Replaced whole by every pull, so it always says what the
+-- form says.
+--
+-- `sid` is the roster key (`roster.key_of`), never the address: the
+-- key is what joins, and nothing needs the address after the match.
+-- `skills` and `unknown` are JSON lists -- the options that named a
+-- skill, in the order chosen, and those that named none.
+CREATE TABLE IF NOT EXISTS response (
+    sid       TEXT NOT NULL,
+    date      TEXT NOT NULL,     -- ISO, the date the student confirmed
+    skills    TEXT NOT NULL,
+    unknown   TEXT NOT NULL DEFAULT '[]',
+    submitted TEXT NOT NULL,     -- the form's own timestamp
+    PRIMARY KEY (sid, date)
 );
 
 CREATE INDEX IF NOT EXISTS scan_page_by_run ON scan_page(run_id);
@@ -1238,5 +1264,72 @@ def note_mailed(path, run_id, sid, address, skills, sent=None):
                 " VALUES (?, ?, ?, ?, ?, ?)",
                 [(run_id, sid, slug, outcome, address, sent)
                  for slug, outcome in skills])
+    finally:
+        db.close()
+
+
+# ------------------------------------------------------------ responses --
+
+def replace_responses(path, rows):
+    """Make the stored answers exactly `rows`, in one transaction.
+
+    `rows` are dicts with `sid`, `date` (ISO), `skills`, `unknown` and
+    `submitted`, at most one per (sid, date) -- `responses.collect_all`
+    has already kept the latest. Replaced whole, never merged: an answer
+    deleted from the form must leave here too (DESIGN 23).
+    """
+    db = connect(path)
+    try:
+        with db:
+            db.execute("DELETE FROM response")
+            db.executemany(
+                "INSERT INTO response (sid, date, skills, unknown, submitted)"
+                " VALUES (?, ?, ?, ?, ?)",
+                [(r["sid"], r["date"], json.dumps(list(r["skills"])),
+                  json.dumps(list(r.get("unknown") or [])), r["submitted"])
+                 for r in rows])
+    finally:
+        db.close()
+
+
+def responses_on(path, date):
+    """`{sid: {"skills": [...], "unknown": [...]}}` for one ISO date.
+
+    Empty, without creating anything, for a course with no record: a
+    build must not leave a database behind by asking.
+    """
+    if not os.path.isfile(path):
+        return {}
+    db = connect(path)
+    try:
+        return {r["sid"]: {"skills": json.loads(r["skills"]),
+                           "unknown": json.loads(r["unknown"])}
+                for r in db.execute(
+                    "SELECT sid, skills, unknown FROM response WHERE date = ?",
+                    (str(date),))}
+    finally:
+        db.close()
+
+
+def response_dates(path):
+    """`[(date, count)]` for every date with stored answers, newest first."""
+    if not os.path.isfile(path):
+        return []
+    db = connect(path)
+    try:
+        return [(r["date"], r["n"]) for r in db.execute(
+            "SELECT date, COUNT(*) AS n FROM response GROUP BY date"
+            " ORDER BY date DESC")]
+    finally:
+        db.close()
+
+
+def response_count(path):
+    """How many answers are stored, for the pull's empty-form refusal."""
+    if not os.path.isfile(path):
+        return 0
+    db = connect(path)
+    try:
+        return db.execute("SELECT COUNT(*) FROM response").fetchone()[0]
     finally:
         db.close()
