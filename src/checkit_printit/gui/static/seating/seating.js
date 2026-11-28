@@ -1414,19 +1414,17 @@ async function startRoom(quiet) {
   } catch (err) { toast(err.message, true); return false; }
 }
 
+/* Which room: the app's one choice control (`makeTrack`, DESIGN 26.6),
+   drawn in the island's colours (seating.css). */
 function drawSections(sections) {
   const host = document.getElementById("seat-sections");
   host.textContent = "";
+  host.hidden = sections.length < 2;
   if (sections.length < 2) return;
   const at = Math.min(seatingSection, sections.length - 1);
-  sections.forEach((s, i) => {
-    const b = el("button", "ibtn" + (i === at ? " on" : ""),
-                 s.name || `section ${i + 1}`);
-    b.type = "button";
-    b.setAttribute("aria-pressed", String(i === at));
-    b.onclick = () => goToSection(i);
-    host.appendChild(b);
-  });
+  makeTrack({ el: host, label: "Section", value: at,
+              choices: sections.map((s, i) => ({ value: i, text: s.name || `section ${i + 1}` })),
+              onPick: (i) => goToSection(i) });
 }
 
 function goToSection(i) {

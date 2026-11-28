@@ -100,10 +100,15 @@ def _shown_sort(student):
     (DESIGN 22) -- so nothing is guessed. Before that, `display` is the
     roster name, and it is split exactly as `_split_for_sort` always
     split it.
+
+    `name_guessed` says which: a table shows its two name columns from
+    `sort_last` and `sort_first` (DESIGN 24.5), the stored parts in ink
+    and a guess greyed, as the Roster's placeholders are.
     """
     if student.first and student.last:
         return {"sort_last": student.shown_last,
-                "sort_first": student.shown_first}
+                "sort_first": student.shown_first,
+                "name_guessed": False}
     return _split_for_sort(student.display)
 
 
@@ -118,9 +123,10 @@ def _split_for_sort(full):
     nothing else.
     """
     if not full:
-        return {"sort_last": "", "sort_first": ""}
+        return {"sort_last": "", "sort_first": "", "name_guessed": False}
     last, first, _ = classlist_mod.split_full_name(full)
-    return {"sort_last": last or "", "sort_first": first or ""}
+    return {"sort_last": last or "", "sort_first": first or "",
+            "name_guessed": True}
 
 
 def _student_json(student, index):
@@ -1228,41 +1234,68 @@ def api_print(course, _body):
         except seating_mod.SeatingError as exc:
             seating_note = str(exc)
 
+    # Every date anyone answered for, and each date's answers, by the call
+    # the build makes (`responses.answers_on`). All of them, not only the
+    # one the draft imports: Import choices is changed on screen before it
+    # is saved, and the table has to follow it there and then (DESIGN 23).
+    record_path = course.file("record")
+    import_dates = responses_mod.answered_dates(record_path, people or [])
+    answers = {}
+    for date, _ in import_dates:
+        answers[date] = {
+            key: {"skills": list(skills), "unknown": list(unknown)}
+            for key, (skills, unknown) in responses_mod.answers_on(
+                record_path, people or [], date).items()}
     students = []
     if people is not None:
         for s in live:
             i = where.get(roster_mod.key_of(s), -1)
             key = roster_mod.key_of(s)
             students.append({
-                "index": i, "key": key, "name": s.name,
+                "index": i, "key": key,
+                # The registrar's, for the hover beside the printed one,
+                # so the two can be reconciled without opening a file.
+                "name": s.name,
                 # What prints, and so what this view shows. One
                 # definition, on the Student. See `Student.display`.
                 "display": s.display,
+                # The printed name in its two parts, for the table's
+                # two name columns (DESIGN 24.5).
+                **_shown_sort(s),
                 "section": s.section,
-                "chose": list(s.skills),
-                # Which assessment those choices were made for, ISO, or
-                # "" when the roster does not say. "" is *unknown*, not
-                # agreement -- the view must not colour it as current.
-                "choseFor": (s.chose_for.isoformat() if s.chose_for else ""),
-                "override": list(draft["overrides"].get(key, []))
-                            if key in draft["overrides"] else None,
                 # From the seat the chart gave this student, not
                 # from a lookup by name: the chart matches on id
                 # first *because names change*, and a renamed
                 # student was keeping their seat in the build while
                 # losing their letter here.
                 "seatVersion": getattr(s, "version", "") or "",
-                "version": draft["versions"].get(key, ""),
             })
 
     identity = _course_identity(course)
+    variants = _variants_in(bank, slugs) if bank is not None else {}
     return {
         "draft": draft,
         "students": students,
+        # Every date with answers, newest first, with a count: what Import
+        # choices offers.
+        "importDates": [{"date": d, "answered": n} for d, n in import_dates],
+        # {date: {key: {"skills", "unknown"}}}: `unknown` is an option on
+        # the form that named no skill, which the build refuses.
+        "answers": answers,
         "skills": [{"slug": s, "description": descriptions.get(s, ""),
                     "title": titles.get(s, s)}
                    for s in slugs],
-        "variants": _variants_in(bank, slugs) if bank is not None else {},
+        "variants": variants,
+        # What a person reads for each code (DESIGN 23): the bank's
+        # printit/variants.toml, else the code tidied. The code stays
+        # the value everywhere; only this is shown.
+        "variantNames": {slug: {code: bank.variant_name(slug, code)
+                                for code in codes}
+                         for slug, codes in variants.items()},
+        # Names in that file matching no real variant -- a typo there
+        # would otherwise fall back to the tidied code without a word.
+        "variantProblems": (bank.variant_name_problems()
+                            if bank is not None else []),
         "hasBank": bank is not None,
         "hasRoster": people is not None,
         "course": {"name": identity.get("code") or identity.get("name", ""),
@@ -1289,8 +1322,58 @@ def api_print(course, _body):
         "seatingNote": seating_note,
         # So "Reset this print job" is an ordinary edit that Discard can
         # undo, rather than a second way to write the file.
-        "defaults": dict(printjob_mod.DEFAULTS),
+        "defaults": printjob_mod.fresh(),
     }
+
+
+def _check_new_job_keys(draft, bank):
+    """The keys DESIGN 23 adds, refused while the request is on screen.
+
+    `load_draft` reads a wrong value in the file as its default, which is
+    right for a hand-edit and wrong for a request: that is a caller bug,
+    and the quiet reading turns it into a run nobody asked for.
+    """
+    import datetime
+
+    if "import_from" in draft:
+        value = draft["import_from"]
+        try:
+            ok = value == "" or (
+                isinstance(value, str)
+                and datetime.date.fromisoformat(value).isoformat() == value)
+        except ValueError:
+            ok = False
+        if not ok:
+            raise GuiError(
+                f"{value!r} is not a date to import choices for. It is a "
+                f"date like 2026-11-24, or \"\" for none.")
+    if "version_count" in draft:
+        count = draft["version_count"]
+        if not (isinstance(count, int) and not isinstance(count, bool)
+                and count >= 0):
+            raise GuiError(
+                f"{count!r} is not a number of versions. It is a whole "
+                f"number, or 0 for the seating chart's.")
+    known = set(bank.slugs()) if bank is not None else None
+    for key, slugs in (draft.get("exclude") or {}).items():
+        missing = [s for s in slugs if known is not None and s not in known]
+        if missing:
+            raise GuiError(f"not in the bank -- exclude for {key}: "
+                           f"{', '.join(missing)}")
+    for n, row in enumerate(draft.get("spares") or [], 1):
+        if not isinstance(row, dict):
+            raise GuiError(f"spare {n} is not a row.")
+        slugs = list(row.get("skills") or []) + list(row.get("exclude") or [])
+        missing = [s for s in slugs if known is not None and s not in known]
+        if missing:
+            raise GuiError(f"not in the bank -- spare {n}: "
+                           f"{', '.join(missing)}")
+        version = row.get("version") or ""
+        if version and not (isinstance(version, str) and len(version) == 1
+                            and "A" <= version <= "Z"):
+            raise GuiError(
+                f"spare {n} has version {version!r}. Versions are a single "
+                f"capital, A to Z, or empty to draw one.")
 
 
 def api_print_save(course, body):
@@ -1301,6 +1384,13 @@ def api_print_save(course, body):
     been written. Caught here instead, while the box is still on screen.
     """
     draft = body.get("draft") or {}
+    # Keys of the tab before DESIGN 23. The tab that sent them is gone, so
+    # one arriving is a caller bug -- refused here, in the app's words,
+    # before `save_draft` refuses it in its own.
+    stale = [k for k in printjob_mod.LEGACY_KEYS if k in draft]
+    if stale:
+        raise GuiError(f"{', '.join(stale)} is no longer a print job "
+                       f"setting; reload the page.")
     bank = course.bank()
     if bank is not None:
         known = set(bank.slugs())
@@ -1309,23 +1399,13 @@ def api_print_save(course, body):
             missing = [s for s in slugs if s not in known]
             if missing:
                 bad[key] = missing
-        for field in ("simply_print", "default_when_missing",
-                      "append_for_everyone"):
+        for field in ("default_when_missing", "append_for_everyone"):
             missing = [s for s in (draft.get(field) or []) if s not in known]
             if missing:
                 bad[field] = missing
-        for extra in (draft.get("extras") or []):
-            if extra.get("skill") and extra["skill"] not in known:
-                bad.setdefault("extras", []).append(extra["skill"])
         if bad:
             named = "; ".join(f"{k}: {', '.join(v)}" for k, v in bad.items())
             raise GuiError(f"not in the bank -- {named}")
-
-    mode = draft.get("mode", "chose")
-    if mode not in printjob_mod.MODES:
-        raise GuiError(
-            f"{mode!r} is not a mode. It is one of "
-            f"{', '.join(printjob_mod.MODES)}.")
 
     # `load_draft` quietly reads an unknown value as "all", which is
     # right for a file an older version wrote and wrong for a request
@@ -1348,6 +1428,7 @@ def api_print_save(course, body):
                 f"{letter!r} is not a version letter. Versions are a single "
                 f"capital, A to Z.")
 
+    _check_new_job_keys(draft, bank)
     printjob_mod.save_draft(course.name, draft)
     return api_print(course, {})
 
@@ -1487,15 +1568,53 @@ def _pull_json(outcome):
     }
 
 
+def api_print_drafts(course, _body):
+    """What Open lists (DESIGN 23): named drafts, most recently saved
+    first, then the course's runs newest first, delisted ones left out.
+    How many count as "recent" is the tab's to cut."""
+    rows = [r for r in record_mod.runs(course.file("record"))
+            if not r.get("delisted")]
+    return {
+        "drafts": printjob_mod.named_drafts(course.name),
+        "runs": [{"id": r["run_id"], "title": r["title"], "date": r["date"]}
+                 for r in reversed(rows)],
+    }
+
+
+def api_print_draft_save(course, body):
+    """Save as draft: the working draft first, as every edit is saved --
+    through `api_print_save`, so it is checked the same way -- then a
+    copy under the name. `replace` is the tab having asked."""
+    if "draft" in body:
+        api_print_save(course, {"draft": body["draft"]})
+    try:
+        printjob_mod.save_named(course.name, body.get("name"),
+                                replace=bool(body.get("replace")))
+    except printjob_mod.PrintJobError as exc:
+        raise GuiError(str(exc)) from None
+    return {"saved": str(body.get("name") or "").strip(),
+            "drafts": printjob_mod.named_drafts(course.name),
+            "print": api_print(course, {})}
+
+
+def api_print_draft_open(course, body):
+    """A named draft's whole contents, saved nowhere: the tab shows them
+    as unsaved changes, so Discard puts the working draft back."""
+    try:
+        draft = printjob_mod.open_named(course.name, body.get("name"))
+    except printjob_mod.PrintJobError as exc:
+        raise GuiError(str(exc)) from None
+    return {"draft": draft, "from": str(body.get("name") or "").strip()}
+
+
 def api_print_pull(course, body):
     """Read this assessment's responses, from the Print job view.
 
-    `write` false is the dry run. `force` is the instructor saying "write
-    the rest anyway" after seeing what could not be placed -- which is why
-    the card shows the detail first and offers that button second.
+    `write` false is the dry run. `force` stores an empty form over the
+    answers already stored, which is otherwise refused.
 
     Returns the refreshed Print job payload alongside, because a pull
-    rewrites the roster and the table underneath is showing it.
+    changes the stored answers and the table underneath is showing them.
     """
     try:
         outcome = responses_mod.pull_for_course(
@@ -1513,11 +1632,23 @@ def api_print_preview(course, body):
     The seed it reports is **not** a prediction: a build draws again unless
     given the same one. The view carries it across, which is the whole
     reason every run has a seed.
+
+    A `draft` in the request is saved first, as for a build.
     """
+    if "draft" in body:
+        api_print_save(course, {"draft": body["draft"]})
     return _build(course, preview=True, seed=body.get("seed"))
 
 
 def api_print_build(course, body):
+    """Save, then build (DESIGN 23): one click, one request.
+
+    The `draft` is saved through `api_print_save`, so it is checked the
+    same way as any save, and the build reads the file -- which is what
+    the job folder records. Without a `draft`, it builds what is saved.
+    """
+    if "draft" in body:
+        api_print_save(course, {"draft": body["draft"]})
     return _build(course, preview=False, seed=body.get("seed"))
 
 
@@ -1701,15 +1832,6 @@ def api_run_replay(course, body):
             "notes": list(result.replay_notes)}
 
 
-#: The parts of a finished run worth carrying into a new one. Not the
-#: title, the date, the seeds or the per-student overrides: those are
-#: what makes it *that* run, and copying them is how a fresh run comes
-#: out as a quiet duplicate of an old one.
-REUSED = ("mode", "simply_print", "default_when_missing",
-          "append_for_everyone", "variants", "extras", "keys",
-          "key_copies", "names")
-
-
 def api_run_reuse(course, body):
     """Load a finished run's settings into the print draft.
 
@@ -1732,16 +1854,7 @@ def api_run_reuse(course, body):
     except pub_mod.PublicationError as exc:
         raise GuiError(str(exc)) from None
 
-    draft = printjob_mod.load_draft(course.name)
-    for key in REUSED:
-        value = getattr(old, key, None)
-        if value is None:
-            continue
-        draft[key] = (dict(value) if isinstance(value, dict)
-                      else list(value) if isinstance(value, (list, tuple))
-                      else value)
-    # `simply_print` decides the mode, the way `load_draft` reads it.
-    draft["mode"] = "same" if draft.get("simply_print") else "chose"
+    draft = printjob_mod.reuse(old, printjob_mod.load_draft(course.name))
     return {"draft": draft, "from": run_id}
 
 
@@ -3623,8 +3736,21 @@ def _email_inputs(course, body):
     return detail, letters, template, words, instructor
 
 
+def _letter_parts(letter):
+    """`sort_last` / `sort_first` for an email's student, by
+    `_shown_sort`'s rule: the stored parts, each the preferred one where
+    there is one, once the registrar's are stored; otherwise a guess from
+    the name, and `name_guessed` says so (DESIGN 24.5, 26.2)."""
+    names = letter.names or {}
+    if names.get("first") and names.get("last"):
+        return {"sort_last": names.get("pref_last") or names["last"],
+                "sort_first": names.get("pref_first") or names["first"],
+                "name_guessed": False}
+    return _split_for_sort(letter.name)
+
+
 def _letter_json(letter):
-    return {"sid": letter.sid, "name": letter.name,
+    return {"sid": letter.sid, "name": letter.name, **_letter_parts(letter),
             "address": letter.address, "status": letter.status,
             "reason": letter.reason, "warning": letter.warning,
             "told": letter.told, "pages": len(letter.pages),
@@ -3811,6 +3937,9 @@ ROUTES = {
     "/api/print": api_print,
     "/api/print/save": api_print_save,
     "/api/print/pull": api_print_pull,
+    "/api/print/drafts": api_print_drafts,
+    "/api/print/draft/save": api_print_draft_save,
+    "/api/print/draft/open": api_print_draft_open,
     "/api/print/preview": api_print_preview,
     "/api/print/build": api_print_build,
     "/api/print/reveal": api_print_reveal,

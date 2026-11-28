@@ -546,8 +546,9 @@ class TestTheRunsTab:
         out = gui_mod.api_run_reuse(course, {"id": "Checkpoint 2026-09-18"})
         draft = out["draft"]
         assert out["from"] == "Checkpoint 2026-09-18"
-        assert draft["mode"] == "same"
-        assert draft["simply_print"] == ["W1"]
+        # A "same" run: nobody's choices, its one list for everyone.
+        assert draft["import_from"] == ""
+        assert draft["append_for_everyone"] == ["W1"]
         assert draft["variants"] == {"W1": "whole_numbers"}
         assert draft["keys"] is False and draft["key_copies"] == 3
 

@@ -142,7 +142,11 @@ class TestTheOrderTheyCompose:
 
         def build(tmp, **draft_kw):
             draft = dict(printjob.load_draft("T"))
-            draft.update(title="T", date="2026-10-02", **draft_kw)
+            # Importing the run's own date, which is what these tests
+            # mean by students choosing. A fresh draft imports nothing.
+            draft.update(title="T", date="2026-10-02",
+                         import_from="2026-10-02")
+            draft.update(**draft_kw)
             folder = printjob.write_job("T", draft, course_name="MAT 106",
                                         root=str(tmp / "jobs"))
             # `install_theme=False` is not an optimisation: the bank

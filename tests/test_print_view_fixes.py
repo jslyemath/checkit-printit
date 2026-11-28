@@ -211,14 +211,16 @@ class TestResettingTheWholeJob:
         client fills the draft with these rather than calling a second
         endpoint that writes the file behind Discard's back."""
         out = gui_mod.api_print(course, {})
-        assert out["defaults"] == printjob_mod.DEFAULTS
+        assert out["defaults"] == printjob_mod.fresh()
 
     def test_the_defaults_are_a_copy(self, course):
         """Handing out the module's own dict would let one request's edit
-        change what every later one calls empty."""
+        change what every later one calls empty -- its lists included."""
         out = gui_mod.api_print(course, {})
         out["defaults"]["title"] = "mutated"
+        out["defaults"]["append_for_everyone"].append("mutated")
         assert printjob_mod.DEFAULTS["title"] != "mutated"
+        assert printjob_mod.DEFAULTS["append_for_everyone"] == []
 
 
 class TestTheBuildReportNamesCollisions:

@@ -266,35 +266,37 @@ class TestThePrintDraftIsChecked:
             gui_mod.api_print_save(printable, {"draft": {
                 "overrides": {"806001": ["W9"]}}})
 
-    @pytest.mark.parametrize("field", ["simply_print", "default_when_missing",
+    @pytest.mark.parametrize("field", ["default_when_missing",
                                        "append_for_everyone"])
-    def test_the_three_modes_are_checked_too(self, printable, field):
+    def test_both_grids_are_checked_too(self, printable, field):
         with pytest.raises(gui_mod.GuiError, match="not in the bank"):
             gui_mod.api_print_save(printable, {"draft": {field: ["NOPE"]}})
 
-    def test_an_extra_naming_a_missing_skill_is_refused(self, printable):
+    def test_a_spare_naming_a_missing_skill_is_refused(self, printable):
         with pytest.raises(gui_mod.GuiError, match="not in the bank"):
             gui_mod.api_print_save(printable, {"draft": {
-                "extras": [{"skill": "NOPE", "copies": 1}]}})
+                "spares": [{"skills": ["NOPE"], "exclude": [], "version": "",
+                            "on": True}]}})
 
     def test_a_good_draft_saves(self, printable):
-        # `mode` stated, because `simply_print` is only kept in "same"
-        # -- the draft no longer carries the other mode's list.
         out = gui_mod.api_print_save(printable, {"draft": {
-            "mode": "same", "simply_print": ["AD"], "date": "2026-10-02"}})
-        assert out["draft"]["simply_print"] == ["AD"]
+            "import_from": "", "append_for_everyone": ["AD"],
+            "date": "2026-10-02"}})
+        assert out["draft"]["append_for_everyone"] == ["AD"]
 
-    @pytest.mark.parametrize("mode", ["", "simply", "SAME", "chosen", 3])
-    def test_a_mode_the_tool_does_not_have_is_refused(self, printable, mode):
-        """The mode decides which half of the job is written, so a value
-        nobody recognises would quietly write the wrong half."""
-        with pytest.raises(gui_mod.GuiError, match="not a mode"):
-            gui_mod.api_print_save(printable, {"draft": {"mode": mode}})
+    @pytest.mark.parametrize("value", ["yesterday", "2026-13-01", "10/2", 3])
+    def test_an_import_that_is_not_a_date_is_refused(self, printable, value):
+        """Which answers a paper starts from: a value nobody recognises
+        would quietly import nobody's."""
+        with pytest.raises(gui_mod.GuiError, match="not a date to import"):
+            gui_mod.api_print_save(printable, {"draft": {"import_from": value}})
 
-    @pytest.mark.parametrize("mode", ["same", "chose"])
-    def test_both_real_modes_save(self, printable, mode):
-        out = gui_mod.api_print_save(printable, {"draft": {"mode": mode}})
-        assert out["draft"]["mode"] == mode
+    @pytest.mark.parametrize("key", ["mode", "simply_print", "extras"])
+    def test_a_key_of_the_old_tab_is_refused(self, printable, key):
+        """The tab that sent them is gone (DESIGN 23), so one arriving is a
+        caller bug -- and kept, it would vanish from the file unread."""
+        with pytest.raises(gui_mod.GuiError, match="no longer a print job"):
+            gui_mod.api_print_save(printable, {"draft": {key: "same"}})
 
     def test_a_letter_beyond_the_chart_is_how_a_version_is_added(self, printable):
         """It used to be refused. Adding a version from the app means
@@ -319,7 +321,7 @@ class TestThePrintDraftIsChecked:
         before = printjob.load_draft("P")
         with pytest.raises(gui_mod.GuiError):
             gui_mod.api_print_save(printable, {"draft": {
-                "simply_print": ["NOPE"]}})
+                "append_for_everyone": ["NOPE"]}})
         assert printjob.load_draft("P") == before
 
 

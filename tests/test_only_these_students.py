@@ -358,8 +358,10 @@ class TestTheSaveEndpointRefuses:
         with pytest.raises(gui_mod.GuiError, match="is not who a run is for"):
             self.save(course, who="SOME")
 
-    def test_a_nonsense_mode_is_refused(self, course):
-        with pytest.raises(gui_mod.GuiError, match="is not a mode"):
+    def test_a_mode_at_all_is_refused(self, course):
+        """There are no modes since DESIGN 23; a request with one is from
+        a page that has not been reloaded."""
+        with pytest.raises(gui_mod.GuiError, match="no longer a print job"):
             self.save(course, mode="SOME")
 
     def test_a_real_who_goes_through(self, course):

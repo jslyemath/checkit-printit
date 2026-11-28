@@ -190,8 +190,11 @@ function makeSorter({ columns, defaults, redraw, resetTitle }) {
     row.textContent = "";
     for (const column of columns) {
       const th = document.createElement("th");
-      if (column.pin) th.classList.add("pin" + column.pin);
-      if (column.cls) th.classList.add(column.cls);
+      if (pinOf(column)) th.classList.add("pin" + pinOf(column));
+      if (column.edge) th.classList.add("pinedge");
+      // Split: a column may carry several classes ("ro seedcell"), and
+      // `classList.add` throws on a token with a space in it.
+      if (column.cls) th.classList.add(...column.cls.split(/\s+/).filter(Boolean));
 
       if (column.resetHere) {
         // The reset lives over the column it belongs beside rather
@@ -293,21 +296,27 @@ function makeSorter({ columns, defaults, redraw, resetTitle }) {
  * name is used, and the placeholder shows which. Each column sorts by
  * what it shows, placeholder included, so a blank does not sink to the
  * end of the table. */
+/* A name part's widest, every table (DESIGN 26.10). One number: the
+   Roster's measured boxes read it here, and `.namepart`, on the tables
+   the browser lays out, reads it as `--name-max`. */
+const NAME_MAX = 140;
+document.documentElement.style.setProperty("--name-max", `${NAME_MAX}px`);
+
 const NAME_COLUMNS = {
-  first: { key: "first", label: "First", edit: true, min: 110, max: 220,
+  first: { key: "first", label: "First", edit: true, cell: editCell, min: 110, max: NAME_MAX,
            floor: 90, rank: 1, grow: true,
            value: s => s.first || s.sort_first,
            placeholder: s => s.sort_first },
-  last: { key: "last", label: "Last", edit: true, min: 110, max: 220,
+  last: { key: "last", label: "Last", edit: true, cell: editCell, min: 110, max: NAME_MAX,
           floor: 90, rank: 1, grow: true,
           value: s => s.last || s.sort_last,
           placeholder: s => s.sort_last },
-  pref_first: { key: "pref_first", label: "Pref first", edit: true,
-                min: 110, max: 220, floor: 96, rank: 3, grow: true,
+  pref_first: { key: "pref_first", label: "Pref first", edit: true, cell: editCell,
+                min: 110, max: NAME_MAX, floor: 96, rank: 3, grow: true,
                 value: s => s.pref_first || s.first || s.sort_first,
                 placeholder: s => s.first || s.sort_first },
-  pref_last: { key: "pref_last", label: "Pref last", edit: true,
-               min: 110, max: 220, floor: 96, rank: 3, grow: true,
+  pref_last: { key: "pref_last", label: "Pref last", edit: true, cell: editCell,
+               min: 110, max: NAME_MAX, floor: 96, rank: 3, grow: true,
                value: s => s.pref_last || s.last || s.sort_last,
                placeholder: s => s.last || s.sort_last },
 };
@@ -337,7 +346,8 @@ function orderRosterColumns() {
   }
   NAME_COLUMNS[names[0]].pin = "left";
   const second = NAME_COLUMNS[names[1]];
-  second.pin = "left2";
+  // "left" for both: `makeTable` numbers frozen columns in order.
+  second.pin = "left";
   // Seating's "two ways round" arrows, because that is exactly what it
   // does. Nothing else in a name heading may wear `swapby`.
   second.headExtra = (th) => nameFormatSwitch(th, "roster");
@@ -349,9 +359,9 @@ function orderRosterColumns() {
 const COLUMNS = [
   NAME_COLUMNS.first, NAME_COLUMNS.last,
   NAME_COLUMNS.pref_first, NAME_COLUMNS.pref_last,
-  { key: "section",   label: "Section",  edit: true, min: 74,  max: 110,
+  { key: "section",   label: "Section",  edit: true, cell: editCell, min: 74,  max: 110,
     floor: 74, rank: 4 },
-  { key: "email",     label: "Email",    edit: true, min: 215, max: 360,
+  { key: "email",     label: "Email",    edit: true, cell: editCell, min: 215, max: 360,
     floor: 150, rank: 5, grow: true },
   { key: "sid",       label: "SID",      cls: "ro",  min: 86,  max: 140,
     floor: 76, rank: 6,
@@ -360,7 +370,7 @@ const COLUMNS = [
   // Wide enough for a 30px chip plus the cell's own 8px either side,
   // or the button is clipped by `td { overflow: hidden }`.
   { key: "_actions",  label: "",         sortable: false, min: 54, max: 54,
-    floor: 54, rank: 2, pin: "right", resetHere: true },
+    floor: 54, rank: 2, pin: "right", resetHere: true, cell: dropCell },
 ];
 
 let students = [];
@@ -389,21 +399,74 @@ const DEFAULT_SORT = [
   { key: "last", desc: false },
 ];
 
-const rosterSort = makeSorter({
+/* An editable cell: the student's value in a box, saved with Save. */
+function editCell(student, td, column) {
+  td.classList.add("cell-" + column.key);
+  const input = cellInput(student, column.key, column);
+  // Clamped columns clip. The full value is a hover away rather than
+  // gone, which matters most for an email.
+  input.title = student[column.key] || "";
+  return input;
+}
+
+/* Drop, or put back. An icon, not the word: 45 rows of "drop" is 45
+   words of the same instruction, and the column it needed was wider
+   than the window had to spare. Grey until you point at it, so the
+   column is quiet and the accent says which row you are on. */
+function dropCell(student) {
+  const b = document.createElement("button");
+  b.className = "iconbtn" + (isDropped(student) ? " undo" : "");
+  b.appendChild(icon(isDropped(student) ? "restore" : "drop"));
+  b.title = isDropped(student)
+    ? "Put this student back on the roster."
+    : "Drop this student. They stay on the roster, greyed out, and "
+      + "print nothing.";
+  b.setAttribute("aria-label", b.title);
+  b.onclick = () => drop(student, !isDropped(student));
+  return b;
+}
+
+/* The Roster: the first `makeTable` (DESIGN 24), and the source of most
+   of it. Dropped students are their own band at the bottom, sorted
+   inside itself by the same keys, and never mixed with the class. */
+const rosterTable = makeTable({
+  key: "roster",
+  el: () => document.getElementById("roster"),
   columns: COLUMNS,
   defaults: DEFAULT_SORT,
-  redraw: () => renderRoster(),
   resetTitle: "Back to section, then surname.",
+  size: true,
+  bands: true,
+  // First, because the header, the rows and `sizeColumns` all read
+  // `COLUMNS`, and the name switch redraws through here.
+  before: orderRosterColumns,
+  rows: () => students.filter(s => !isDropped(s)),
+  tail: () => [{ section: "Dropped", key: DROPPED_BAND,
+                 rows: students.filter(s => isDropped(s)) }],
+  rowClass: s => (isDropped(s) ? "dropped" : ""),
+  redraw: () => renderRoster(),
 });
 
 // ------------------------------------------------------------------ api --
 
 async function api(path, body) {
-  const res = await fetch(path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: { "X-Printit-Token": TOKEN, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "X-Printit-Token": TOKEN, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (err) {
+    /* Nothing answered at all: printit has stopped while this page was
+       open. The browser's own words for that are "Failed to fetch",
+       which he saw on every tab switch and could not place
+       (2026-11-27) -- the Demo server had been stopped under him. Say
+       what happened, and keep saying it, as for a restart. */
+    staleToken("printit has stopped, so this page cannot reach it. Start it "
+               + "again, then reload.");
+    throw new Error("printit is not running");
+  }
   /* A restarted server has a new token, and this page is holding the
      old one. Every call then fails, the page goes on showing whatever
      it last drew, and the toast saying so fades after nine seconds --
@@ -420,13 +483,13 @@ async function api(path, body) {
   return payload.data;
 }
 
-function staleToken() {
+function staleToken(said) {
   if (document.getElementById("stale")) return;
   const bar = document.createElement("div");
   bar.id = "stale";
   bar.className = "stale";
-  bar.append("printit restarted, so this page is out of date — "
-             + "nothing here will save until it is reloaded. ");
+  bar.append((said || "printit restarted, so this page is out of date — "
+                      + "nothing here will save until it is reloaded.") + " ");
   const go = document.createElement("button");
   go.type = "button";
   go.className = "primary";
@@ -766,6 +829,9 @@ const GLYPH = {
   collapse: "M14.5 7.5 9.5 12l5 4.5",
   // Points up while a group is open; CSS turns it when it closes.
   chev: "M6 14.5l6-6 6 6",
+  // Two chevrons, pointing right: a side panel going to the edge. The
+  // rail's button wears it turned round (DESIGN 25).
+  dchev: "M6.5 7l5 5-5 5M12.5 7l5 5-5 5",
   // Two ways round, from Seating, where it already means exactly this.
   swapby: "M4 8h13l-3-3M20 16H7l3 3",
 
@@ -857,7 +923,70 @@ const GLYPH = {
          { d: "M3.9 7.4L12 13.2L20.1 7.4" }],
   back: "M14.5 5.5 8 12l6.5 6.5",
   forward: "M9.5 5.5 16 12l-6.5 6.5",
+  /* The Print tab's (DESIGN 23), from the prototype he agreed: plain
+     strokes in the 24 box, at the app's one weight. Not yet looked at
+     by his eye at their real size. */
+  calendar: [{ r: [3.5, 5, 17, 15.5, 2] },
+             { d: "M3.5 9.5h17M8 3v4M16 3v4" }],
+  folder: "M3.5 7a1.7 1.7 0 0 1 1.7-1.7h4l2 2h7.6a1.7 1.7 0 0 1 1.7 1.7"
+    + "v8.8a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7z",
+  pull: "M12 3.5v11.5M7 10l5 5 5-5M5 20.5h14",
+  person: [{ o: [12, 8, 3.8] }, { d: "M4.5 20.5a7.5 7.5 0 0 1 15 0" }],
+  idcard: [{ r: [3, 5.5, 18, 13, 2] }, { d: "M7 10.5h3.5M7 14.5h6M15 10.5h2" }],
+  code: [{ r: [3.5, 3.5, 6.5, 6.5, 1] }, { r: [14, 3.5, 6.5, 6.5, 1] },
+         { r: [3.5, 14, 6.5, 6.5, 1] }, { d: "M14 14h3v3M20.5 20.5h-3.5M20.5 17v3.5" }],
+  pdf: [{ d: "M6 2.5h8.5l4.5 4.5v14.5H6z" }, { d: "M14 2.5V7.5h5M9 13h6M9 17h4" }],
+  draft: [{ d: "M13 21H6V2.5h8.5l4.5 4.5v5.5" }, { d: "M14 2.5V7.5h5" },
+          { d: "M18.5 15.2a1.6 1.6 0 0 1 2.3 2.3L16.2 22l-2.8.4.4-2.8z" }],
+  plus: "M12 5.5v13M5.5 12h13",
+  cross: "M6.5 6.5l11 11M17.5 6.5l-11 11",
+  tick: "M5.5 12.5l4.2 4.2 8.8-9.4",
+  minus: "M5.5 12h13",
+  /* The bar's counts when it is too narrow for words (2026-11-27):
+     students are `person`; a paper is a sheet with its corner turned; a
+     key is a key; a spare is a sheet with a second behind it. Not yet
+     looked at by his eye. */
+  page: [{ d: "M6 2.5h8.5l4.5 4.5v14.5H6z" }, { d: "M14 2.5V7.5h5" }],
+  key: [{ o: [7.5, 12, 4] }, { d: "M11.5 12H21.5M18.5 12v3.5M15.5 12v2.5" }],
+  spare: [{ d: "M8.5 2.5h7l4 4v12.5H8.5z" }, { d: "M15 2.5V7h4.5" },
+          { d: "M5 6.5V22h10.5" }],
 };
+
+/* A side panel in or out, moving rather than appearing (his ask,
+   2026-11-27). One copy, for the Progress drill-in and the Print tab's
+   settings.
+
+   The box is `.slide`: its width goes to 0 and back, and its contents
+   keep their own width, so the panel moves instead of reflowing.
+   `hidden` comes on once it is shut, so nothing in it can be tabbed to;
+   it has to come off a frame before the width opens, or there is no
+   transition to see. The timer is the end when there is no transition
+   at all -- reduced motion -- and both ends check the box is still
+   shutting, because a reopen inside the 220ms must not be hidden by
+   the close it interrupted. */
+function slidePanel(box, open) {
+  if (open) {
+    if (!box.hidden && !box.classList.contains("out")) return;
+    if (box.hidden) {
+      box.classList.add("out");
+      box.hidden = false;
+      void box.offsetWidth;
+    }
+    box.classList.remove("out");
+    return;
+  }
+  if (box.hidden) return;
+  box.classList.add("out");
+  // Its own transition only: a button inside finishing a hover fade
+  // bubbles a `transitionend` here too, and would hide it mid-slide.
+  const done = (e) => {
+    if (e && e.target !== box) return;
+    box.removeEventListener("transitionend", done);
+    if (box.classList.contains("out")) box.hidden = true;
+  };
+  box.addEventListener("transitionend", done);
+  setTimeout(done, 260);
+}
 
 function icon(name) {
   /* A glyph is a path string, or a list of parts. A part is either a
@@ -935,6 +1064,10 @@ const NAME_TABLES = {
               redraw: () => { if (progressData) renderProgress(); } },
   matched: { key: "filedNames.matched",
              redraw: () => { if (reviewRows.length) renderMatched(); } },
+  print: { key: "filedNames.print",
+           redraw: () => { if (printState) renderPrint(); } },
+  mail: { key: "filedNames.mail",
+          redraw: () => { if (mailPlan) mailTable.redraw(); } },
 };
 
 /* **Filed by default**, which it was not.
@@ -1000,6 +1133,78 @@ function displayName(student, table = "roster") {
   if (parts.length !== whole.length
       || parts.some((w, i) => w !== whole[i])) return full;
   return `${last}, ${first}`;
+}
+
+/* **The two name columns** every table that lists students shows
+ * (DESIGN 24.5): the Roster's way, everywhere. Last and First, each
+ * sorting up then down, both frozen, in the order the table's own
+ * switch says, with the switch on the second. The Roster keeps its four
+ * (`NAME_COLUMNS`), which add the Pref pair it edits.
+ *
+ * What they hold is the name the table is about, in the server's parts
+ * (`sort_last`, `sort_first`): the stored parts in ink, and a guess
+ * from the whole name greyed, as the Roster's placeholders are, with
+ * the whole name on hover. The browser never splits a name.
+ *
+ * `opts.leadCell(row, td, column)` draws the *leading* column's cell
+ * when a table needs more there than the name: Print's spare label,
+ * the matched table's clash flag and re-match button.
+ */
+function nameColumns(table, opts = {}) {
+  const part = (which) => ({
+    key: which === "last" ? "sort_last" : "sort_first",
+    label: which === "last" ? "Last" : "First",
+    namePart: which,
+    nameTable: table,
+    pin: "left",
+    cls: opts.cls || "",
+    rowHead: Boolean(opts.rowHead),
+    wantsReset: Boolean(opts.resetHere),
+    cell: (row, td, column) => (column.leads && opts.leadCell
+      ? opts.leadCell(row, td, column)
+      : namePartText(row, column)),
+  });
+  return [part("last"), part("first")];
+}
+
+function namePartText(row, column) {
+  const span = document.createElement("span");
+  span.className = "namepart";
+  span.textContent = row[column.key] || "";
+  if (row.name_guessed) {
+    span.classList.add("guess");
+    span.title = `A guess from "${row.name || row.display || ""}". `
+      + "First and Last on the Roster make it certain.";
+  } else {
+    // At most 140px (DESIGN 26.10). The whole name on hover, only when
+    // it was cut: the cell may have hover text of its own (Scans).
+    span.addEventListener("mouseenter", () => {
+      if (span.scrollWidth > span.clientWidth) span.title = row.name || row.display || "";
+      else span.removeAttribute("title");
+    });
+  }
+  return span;
+}
+
+/* Put a table's name pair in the order its switch says, **in place**
+   (the sorter holds the array). Called by every `makeTable` render, so
+   no tab orders its own; a table with no pair is untouched. */
+function placeNameColumns(columns) {
+  const at = columns.findIndex(c => c.namePart);
+  if (at < 0) return;
+  const pair = columns.slice(at, at + 2);
+  const last = pair.find(c => c.namePart === "last");
+  const first = pair.find(c => c.namePart === "first");
+  const table = last.nameTable;
+  const ordered = filedNames(table) ? [last, first] : [first, last];
+  ordered[0].leads = true;
+  ordered[1].leads = false;
+  ordered[0].resetHere = last.wantsReset;
+  ordered[1].resetHere = false;
+  delete ordered[0].headExtra;
+  // Seating's "two ways round" arrows, as on the Roster.
+  ordered[1].headExtra = (th) => nameFormatSwitch(th, table);
+  columns.splice(at, 2, ...ordered);
 }
 
 /* Collapsed is remembered, because it is a statement about this
@@ -1112,12 +1317,22 @@ function show(id) {
     else b.removeAttribute("aria-current");
   }
   for (const s of document.querySelectorAll(".view")) s.hidden = true;
+  // Progress's panel and rail sit outside its view, so they follow it
+  // by hand: gone on every other tab, the rail back on Progress.
+  if (id !== "progress") closeCell(true);
+  else if (document.getElementById("cellside").hidden) {
+    document.getElementById("cellrail").hidden = false;
+  }
   // A tab whose job is one long table gives the table the window and
   // scrolls inside it, instead of making the page 2158px tall and
   // parking the horizontal scrollbar below the fold. Set before the
   // branch below, which returns early for a not-yet-built tab and would
   // have left the class on from the previous view.
-  document.body.classList.toggle("tall", id === "roster");
+  // Print too: its table and its panel scroll inside the window, and its
+  // bar never leaves the bottom (DESIGN 23). It also takes the window's
+  // whole width, because its settings panel is docked to the right edge.
+  document.body.classList.toggle("tall", id === "roster" || id === "print");
+  document.body.classList.toggle("wide", id === "print");
   if (view.soon) {
     document.getElementById("soon-title").textContent = view.label;
     document.getElementById("soon-body").textContent = view.soon;
@@ -1149,6 +1364,7 @@ function show(id) {
     // anything has been dropped on it.
     if (id === "scans") loadStore();
   }
+  measureBar();
   shownView = id;
   location.hash = id;
 }
@@ -1418,22 +1634,14 @@ const progressColumns = [];
 
 function fillProgressColumns(data) {
   progressColumns.length = 0;
+  // Last and First, the Roster's way (DESIGN 24.5); the order is this
+  // grid's own, set by its switch.
+  progressColumns.push(...nameColumns("progress",
+    { cls: "who", rowHead: true, resetHere: true }));
   progressColumns.push({
-    key: "name", label: "Name", pin: "left", cls: "who",
-    value: s => displayName(s, "progress"),
-    sortKeys: [["sort_last", "last"], ["sort_first", "first"]],
-    resetHere: true,
-    /* The same control the Roster's Name heading carries, and for the
-       same reason: how a name reads is a property of the name column.
-       **Its own preference, though** -- setting the Roster to
-       `First Last` to check an enrolment used to reformat this grid
-       behind you. `swapby` means the name order here and nowhere
-       else; see the note on `nameFormatSwitch`. */
-    headExtra: (th) => nameFormatSwitch(th, "progress"),
-  });
-  progressColumns.push({
-    key: "section", label: "Sec", cls: "seccol",
+    key: "section", label: "Sec", cls: "seccol", pin: "left",
     value: s => s.section || "",
+    text: s => s.section || "",
   });
   for (const skill of data.skills) {
     progressColumns.push({
@@ -1443,12 +1651,48 @@ function fillProgressColumns(data) {
       skill,
       value: (s) => cellSortKey(
         (progressData.cells[s.sid] || {})[skill.slug], skill.threshold),
+      // `progressCell` fills the cell it is given and returns it, so
+      // nothing is handed back to be appended to itself.
+      cell: (s, td) => {
+        progressCell(s, skill, (progressData.cells[s.sid] || {})[skill.slug],
+                     progressLit, td);
+        return null;
+      },
     });
   }
 }
 
-const progressSort = makeSorter({
+/* What lights the grid this render: set by `renderProgress` before the
+   table draws, read by every skill cell. */
+let progressLit = { stuckAt: 0, recent: new Set() };
+
+/* Section, then surname -- the Roster's order, so one student is in the
+   same place on both tabs -- by the key this grid's surname column has. */
+const PROGRESS_SORT = [
+  { key: "section", desc: false },
+  { key: "sort_last", desc: false },
+];
+
+const progressTable = makeTable({
+  key: "progress",
+  el: () => document.getElementById("progress-grid"),
   columns: progressColumns,
+  bands: true,
+  rows: () => progressData.students,
+  // The slug is what is printed on the paper and what he says out
+  // loud; the title is the sentence, and 29 sentences across the top
+  // is a wall. So the slug shows and the title is the tooltip. Put on
+  // after `header` draws, because the sorter owns the button inside.
+  headDone: (head) => {
+    head.querySelectorAll("th.skillcol").forEach((th, i) => {
+      const skill = progressData.skills[i];
+      if (!skill) return;
+      th.title = skill.threshold > 1
+        ? `${skill.title} \u2014 needs ${skill.threshold} passes`
+        : skill.title;
+    });
+    evenSkillColumns(head);
+  },
   /* Section, then surname within it -- the same `DEFAULT_SORT` the
      Roster opens on, so one student is in the same place on both
      tabs.
@@ -1460,14 +1704,13 @@ const progressSort = makeSorter({
      this grid came up with no section bands at all -- the bands are
      drawn from runs of rows that share a section, so an interleaved
      sort produces none. */
-  defaults: DEFAULT_SORT,
+  defaults: PROGRESS_SORT,
   redraw: () => renderProgress(),
   resetTitle: "Back to section, then surname.",
 });
 
 function renderProgress() {
   const data = progressData;
-  const grid = document.getElementById("progress-grid");
   const any = Object.keys(data.cells).length > 0;
   document.getElementById("progress-empty").hidden = any;
   document.getElementById("progress-body").hidden = !any;
@@ -1488,58 +1731,8 @@ function renderProgress() {
   drawProgressLegend(lit, graded.length);
 
   fillProgressColumns(data);
-  grid.innerHTML = "";
-  const thead = document.createElement("thead");
-  const head = document.createElement("tr");
-  progressSort.header(head);
-  // The slug is what is printed on the paper and what he says out
-  // loud; the title is the sentence, and 29 sentences across the top
-  // is a wall. So the slug shows and the title is the tooltip. Put on
-  // after `header` draws, because the sorter owns the button inside.
-  head.querySelectorAll("th.skillcol").forEach((th, i) => {
-    const skill = data.skills[i];
-    if (!skill) return;
-    th.title = skill.threshold > 1
-      ? `${skill.title} \u2014 needs ${skill.threshold} passes`
-      : skill.title;
-  });
-  thead.appendChild(head);
-  grid.appendChild(thead);
-  evenSkillColumns(head);
-
-  const rows = progressSort.apply(data.students);
-  const runs = sectionRuns(rows, "progress:") || [];
-  const span = progressColumns.length;
-
-  const body = document.createElement("tbody");
-  let runAt = 0;
-  let shutNow = false;
-  for (let i = 0; i < rows.length; i += 1) {
-    if (runAt < runs.length && runs[runAt].start === i) {
-      body.appendChild(sectionBand(runs[runAt], span, renderProgress));
-      shutNow = bandShut(runs[runAt].key);
-      runAt += 1;
-    }
-    if (shutNow) continue;
-    const student = rows[i];
-    const tr = document.createElement("tr");
-    const name = document.createElement("th");
-    name.className = "who";
-    name.scope = "row";
-    name.textContent = displayName(student, "progress")
-      || student.sid;
-    tr.appendChild(name);
-    const sec = document.createElement("td");
-    sec.className = "seccol";
-    sec.textContent = student.section || "";
-    tr.appendChild(sec);
-    const mine = data.cells[student.sid] || {};
-    for (const skill of data.skills) {
-      tr.appendChild(progressCell(student, skill, mine[skill.slug], lit));
-    }
-    body.appendChild(tr);
-  }
-  grid.appendChild(body);
+  progressLit = lit;
+  progressTable.render();
 }
 
 /* The legend, which is also the two controls.
@@ -1652,8 +1845,7 @@ function cellFace(state) {
   return null;
 }
 
-function progressCell(student, skill, cell, lit) {
-  const td = document.createElement("td");
+function progressCell(student, skill, cell, lit, td = document.createElement("td")) {
   const state = cellState(cell, skill.threshold, lit);
   td.className = "cell " + state.kind;
   if (state.tone) td.classList.add("tone-" + state.tone);
@@ -1781,6 +1973,9 @@ async function openSheet(row, where) {
 // --------------------------------------------------------- the drill-in --
 
 let cellOpen = null;
+/* The cell last opened, as `openCell`'s arguments: what the rail's
+   button brings back. */
+let lastCell = null;
 
 /* Which cell the panel is showing. `td` is kept so it can be lit
    while the panel is open and so stepping to the next student can
@@ -1827,7 +2022,8 @@ async function openCell(student, skill, cell, state, td) {
 
   document.getElementById("cell-papers").textContent = "";
   document.getElementById("cell-none").hidden = true;
-  document.getElementById("cellpanel").hidden = false;
+  lastCell = [student, skill, cell, state, td];
+  setDock("cellside", "cellrail", true);
   keepCellInView();
   stepButtons();
   await drawCell();
@@ -1853,10 +2049,21 @@ function keepCellInView() {
   }));
 }
 
-function closeCell() {
+/* `now`: shut without the slide. Leaving the tab uses it -- the panel
+   sits outside `#view-progress`, so hiding the view left it open over
+   every other tab (his report, 2026-11-28), and sliding it out over
+   the next tab would be the same bug for a fifth of a second. */
+function closeCell(now = false) {
   litCell(null);
   cellOpen = null;
-  document.getElementById("cellpanel").hidden = true;
+  if (now) {
+    const side = document.getElementById("cellside");
+    side.classList.add("out");
+    side.hidden = true;
+    document.getElementById("cellrail").hidden = true;
+    return;
+  }
+  setDock("cellside", "cellrail", false);
 }
 
 function litCell(td) {
@@ -2003,31 +2210,81 @@ async function openCellSheet(paper) {
     { file: paper.scan, page: paper.scanPage });
 }
 
-/* The mark track, the same control the Scans table draws.
-
-   "Did not sit it" is only an offer for a paper that never came
-   back: a sheet that came back was sat, whatever is on it. The same
-   rule `matchedMarkCell` follows, for the same reason. */
-function cellTrack(paper) {
-  const picks = document.createElement("div");
-  picks.className = "review-picks track tight";
-  picks.setAttribute("role", "radiogroup");
-  for (const outcome of OUTCOME_LIST) {
-    if (outcome.id === "absent" && paper.scan) continue;
+/* ---- the app's one choice control: the track (DESIGN 26.6) ----------
+ *
+ * "Pick one of a few" is this, everywhere: one pill, the choice filled
+ * in place with the accent. It was four controls -- the Scans Mark
+ * column, the same track built a second time for the Progress drill-in,
+ * Answer keys' box of cells, and Seating's row of section buttons.
+ *
+ *   choices   [{ value, text | glyph, label, title }]
+ *   value     the chosen one, or null for none yet
+ *   onPick    (value) => ...
+ *   size      "tight" (a step smaller) or "fill" (the segments share the
+ *             width they are given), or nothing
+ *   label     what the group is, for a screen reader
+ *   el        a container already on the page, to fill rather than make
+ *   box       an <input> to keep as the last segment ("any other number");
+ *             it is left in place, so it keeps the focus while typing
+ *   boxOn     true when the box holds the choice
+ *
+ * Returns the track; `setTrack` moves the choice without redrawing it.
+ */
+function makeTrack(spec) {
+  const track = spec.el || document.createElement("div");
+  track.classList.add("track");
+  if (spec.size) track.classList.add(spec.size);
+  track.setAttribute("role", "radiogroup");
+  if (spec.label) track.setAttribute("aria-label", spec.label);
+  for (const old of track.querySelectorAll(":scope > .trackpick")) old.remove();
+  const end = spec.box || null;
+  if (end && end.parentNode !== track) track.appendChild(end);
+  for (const choice of spec.choices) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "review-pick";
-    b.appendChild(icon(OUTCOME_GLYPH[outcome.id] || "query"));
-    b.setAttribute("aria-label", outcome.label);
-    b.title = `${outcome.label} \u2014 ${outcome.mark}`;
+    b.className = "trackpick";
+    b.dataset.value = String(choice.value);
+    if (choice.glyph) b.appendChild(icon(choice.glyph));
+    else b.textContent = choice.text;
+    if (choice.label) b.setAttribute("aria-label", choice.label);
+    if (choice.title) b.title = choice.title;
     b.setAttribute("role", "radio");
-    const on = paper.outcome === outcome.id;
+    b.onclick = () => spec.onPick(choice.value);
+    track.insertBefore(b, end);
+  }
+  setTrack(track, spec.value);
+  if (end) {
+    end.classList.add("trackbox");
+    end.classList.toggle("on", Boolean(spec.boxOn));
+  }
+  return track;
+}
+
+function setTrack(track, value) {
+  for (const b of track.querySelectorAll(":scope > .trackpick")) {
+    const on = value !== null && value !== undefined && b.dataset.value === String(value);
     b.classList.toggle("on", on);
     b.setAttribute("aria-checked", on ? "true" : "false");
-    b.onclick = () => setCellOutcome(paper.runId, outcome.id);
-    picks.appendChild(b);
   }
-  return picks;
+}
+
+/* The marks as a track's choices. "Did not sit it" is only an answer
+   for a paper that is not here: a sheet that came back was sat,
+   whatever is on it. The glyph alone; the word is the tooltip and the
+   accessible name -- beside the glyph it spent the width the glyph
+   saves. */
+function markChoices(outcomes, cameBack) {
+  return outcomes
+    .filter(o => !(o.id === "absent" && cameBack))
+    .map(o => ({ value: o.id, glyph: OUTCOME_GLYPH[o.id] || "query",
+                 label: o.label, title: `${o.label} \u2014 ${o.mark}` }));
+}
+
+/* The mark track in the drill-in: the Scans table's, a step smaller. */
+function cellTrack(paper) {
+  return makeTrack({ choices: markChoices(OUTCOME_LIST, Boolean(paper.scan)),
+                     value: paper.outcome, size: "tight", label: "Mark",
+                     onPick: (id) => setCellOutcome(paper.runId, id) });
 }
 
 async function setCellOutcome(runId, outcome) {
@@ -2156,11 +2413,18 @@ function saveBar(view, dirty, what, shown = dirty) {
      destination holding something unsaved. */
   const tab = document.querySelector(`.navrail button[data-view="${view}"]`);
   if (tab) tab.classList.toggle("unsaved", dirty);
-  // The bar is fixed to the bottom of the window, so the page has to
-  // pay for the space it covers -- otherwise it sits on the last row
-  // of whatever is open.
-  document.body.classList.toggle(
-    "hasbar", Boolean(document.querySelector(".savebar:not([hidden])")));
+  measureBar();
+}
+
+/* The bar is fixed to the bottom of the window, so the page has to pay
+   for the space it covers -- otherwise it sits on the last row of
+   whatever is open. **Only a bar in the view on screen counts**: a bar
+   is never hidden by its view's own `hidden`, so a bar left showing on
+   one tab used to pad every other tab too. `show` asks again on every
+   switch. */
+function measureBar() {
+  document.body.classList.toggle("hasbar", Boolean(
+    document.querySelector(".view:not([hidden]) .savebar:not([hidden])")));
 }
 
 function refreshDirty() {
@@ -2210,8 +2474,11 @@ function textWidth(text, font) {
 
 const CELL_PADDING = 16 + 14;   // td padding, plus the input's own border/pad
 
-function sizeColumns(rows) {
-  const table = document.getElementById("roster");
+/* `t` is a `makeTable`: its element, its columns, its saved widths. The
+   Roster's until 2026-11-28, reaching for `#roster` and `COLUMNS`. */
+function sizeColumns(t, rows) {
+  const table = t.el();
+  const COLUMNS = t.columns;
   const probe = table.querySelector("tbody td") || table.querySelector("th");
   if (!probe) return;
   const style = getComputedStyle(probe);
@@ -2277,7 +2544,7 @@ function sizeColumns(rows) {
   // A width he dragged is his, and nothing below moves it: not the
   // growing, not the shrinking. Never narrower than its heading needs.
   const held = COLUMNS.map((c, i) => {
-    const px = rosterWidths[c.key];
+    const px = t.widths[c.key];
     if (!px) return false;
     want[i] = Math.max(floors[i], Math.round(px));
     return true;
@@ -2327,7 +2594,7 @@ function sizeColumns(rows) {
     // Nor the frozen names: they are the columns that stay on screen while
     // the rest scroll, so a narrow window scrolls the others rather than
     // cutting a name short (2026-11-20).
-    const frozen = (c) => c.pin === "left" || c.pin === "left2";
+    const frozen = (c) => /^left\d?$/.test(pinOf(c));
     const order = want
       .map((px, i) => ({ i, slack: held[i] || frozen(COLUMNS[i]) ? 0
                                    : px - floors[i] }))
@@ -2362,48 +2629,277 @@ function sizeColumns(rows) {
   // `<col>` was the width it said (2026-11-20).
   table.style.width = total + "px";
 
-  // Where the second frozen column sticks: where the first one *ends*,
-  // read off the page rather than taken from the plan, so the two can
-  // never drift apart and leave a strip between them. The plan stands
-  // in only while the view is hidden and measures nothing.
-  const leadTh = table.querySelector("thead th.pinleft");
-  const drawn = leadTh ? leadTh.getBoundingClientRect().width : 0;
-  const lead = COLUMNS.findIndex(c => c.pin === "left");
-  table.style.setProperty("--pin2",
-    (drawn > 0 ? drawn : (lead >= 0 ? want[lead] : 0)) + "px");
-  lastSized = rows;
+  pinOffsets(table, want);
 }
 
-/* Widths he has dragged the frozen name columns to, by column key.
- * Per viewer and per browser, like the name order: how wide a column
- * reads is a property of this screen, not of the course. */
-const WIDTHS_KEY = "rosterWidths";
-let rosterWidths = (() => {
-  try { return JSON.parse(localStorage.getItem(WIDTHS_KEY) || "{}") || {}; }
+/* Where each frozen column after the first sticks: where the ones
+ * before it *end*, read off the page rather than taken from a plan, so
+ * they can never drift apart and leave a strip between them. `planned`
+ * (widths by column index) stands in only while the view is hidden and
+ * measures nothing. Sets `--pin2`, `--pin3`, ... on the table, which
+ * the `pinleft2`, `pinleft3`, ... rules read.
+ *
+ * The Roster's, which set `--pin2` alone; the Print tab freezes three
+ * columns (tick, #, Name) and the two now share this. */
+function pinOffsets(table, planned = []) {
+  let at = 0;
+  [...table.querySelectorAll("thead th")].forEach((th, i) => {
+    // `pinleft` is the first, `pinleftN` the Nth, as `makeTable` numbers.
+    const m = [...th.classList].map(c => /^pinleft(\d?)$/.exec(c)).find(Boolean);
+    const n = m ? Number(m[1] || 1) : 0;
+    if (!n) return;
+    if (n > 1) table.style.setProperty("--pin" + n, at + "px");
+    const drawn = th.getBoundingClientRect().width;
+    at += drawn > 0 ? drawn : (planned[i] || 0);
+  });
+}
+
+/* ---- the app's one table (DESIGN 24) ---------------------------------
+ *
+ * Every tab's table is one of these. A tab hands it a description and
+ * gets back `render()`; what the table *does* -- sort, band, freeze,
+ * size, draw a row -- is here once, and what it *means* stays in the tab
+ * as the columns and their `cell` functions.
+ *
+ *   el          () => the <table>
+ *   key         names it: shut bands ("<key>:section:820") and saved
+ *               widths ("<key>Widths")
+ *   columns     as `makeSorter` reads them, plus:
+ *                 cell(row, td, column)  what goes in the cell; returns a
+ *                                        node, or fills `td` itself
+ *                 text(row)              the text, when there is no `cell`
+ *                 pin: "left"            frozen. The table numbers the
+ *                                        frozen columns itself, so a tab
+ *                                        never writes `left2`
+ *                 pin: "right"           frozen at the right
+ *                 fixed: true            frozen but not draggable
+ *                 rowHead: true          drawn as a <th scope="row">
+ *   defaults, resetTitle   the sort, as `makeSorter`
+ *   rows()      the rows, unsorted
+ *   bands       true to band by section wherever the sorted rows run one
+ *               section after another (the Roster's rule, everywhere)
+ *   noun        what a band counts, when not students ("paper")
+ *   lead(rows, run)  a first cell for a band, such as Print's tick
+ *   tail()      groups always at the bottom, never mixed with the rest:
+ *               [{ section, key, rows, noun, always, sorted }]
+ *   rowClass(row), rowDone(tr, row)   a row's class; anything after
+ *   before(), headDone(tr), after(body, span), done(shown)   hooks
+ *   size        true: columns are measured and squeezed (`sizeColumns`),
+ *               and frozen columns get the drag grip. Otherwise the
+ *               browser lays the table out.
+ *   redraw()    what a sort, a band or a drag redraws through, when the
+ *               tab draws more than the table (the Roster's count)
+ */
+function makeTable(spec) {
+  const t = {
+    key: spec.key,
+    columns: spec.columns,
+    el: spec.el,
+    widths: loadWidths(spec.key),
+    shown: [],
+    pinLimit: Infinity,
+  };
+  t.redraw = () => (spec.redraw ? spec.redraw() : t.render());
+  t.sorter = makeSorter({ columns: spec.columns, defaults: spec.defaults || [],
+                          redraw: t.redraw, resetTitle: spec.resetTitle });
+
+  /* Numbers the frozen columns, and marks the last of them `edge`: the
+     hairline down the frozen block's right side is drawn on that one
+     column, by one rule (`.pinedge`), whichever column it is today.
+
+     A column's `pin: "left"` is a wish; `pinNow` is what it is this
+     render. The first `t.pinLimit` wishes are frozen and the rest are
+     thawed by the cap (`fitPins`, DESIGN 26.10) and scroll. */
+  function numberPins() {
+    let n = 0;
+    let last = null;
+    for (const c of t.columns) {
+      c.edge = false;
+      c.pinNow = c.pin === "right" ? "right" : "";
+      if (!/^left\d?$/.test(c.pin || "")) continue;
+      n += 1;
+      if (n > t.pinLimit) continue;
+      c.pinNow = n === 1 ? "left" : "left" + n;
+      last = c;
+    }
+    if (last) last.edge = true;
+  }
+
+  /* **The cap** (DESIGN 26.10): the frozen block is at most a third of
+     what its scroller shows. Measured from the headings once drawn, so
+     a thawed column, drawn in its place like any other, is measured too
+     and freezes again when there is room. The leading name never thaws,
+     nor anything before it: the frozen block is there to say whose row
+     it is. Redraws only when the answer changes. */
+  function fitPins() {
+    const table = t.el();
+    const scroller = scrollerOf(table);
+    const room = scroller ? scroller.clientWidth : 0;
+    if (!room || !table.tHead) return;     // hidden: measures nothing
+    const heads = [...table.tHead.rows[0].children];
+    const wished = [];
+    t.columns.forEach((c, i) => {
+      if (/^left\d?$/.test(c.pin || "")) wished.push({ c, th: heads[i] });
+    });
+    if (!wished.length) return;
+    // The Roster's names are its own columns, with no `namePart`; its
+    // first frozen column is its leading name.
+    const lead = wished.findIndex(w => w.c.namePart && w.c.leads);
+    const least = (lead >= 0 ? lead : 0) + 1;
+    let used = 0;
+    let keep = 0;
+    for (const w of wished) {
+      used += w.th ? w.th.getBoundingClientRect().width : 0;
+      if (keep >= least && used > room * PIN_SHARE) break;
+      keep += 1;
+    }
+    const limit = keep >= wished.length ? Infinity : keep;
+    if (limit === t.pinLimit || t.fitting) return;
+    t.pinLimit = limit;
+    // Once: the redraw's own fit measures the same headings, and must
+    // not set off another.
+    t.fitting = true;
+    try { t.redraw(); } finally { t.fitting = false; }
+  }
+
+  function drawRow(row) {
+    const tr = document.createElement("tr");
+    const cls = spec.rowClass ? spec.rowClass(row) : "";
+    if (cls) tr.className = cls;
+    for (const column of t.columns) {
+      const cell = document.createElement(column.rowHead ? "th" : "td");
+      if (column.rowHead) cell.scope = "row";
+      if (column.cls) cell.className = column.cls;
+      if (pinOf(column)) cell.classList.add("pin" + pinOf(column));
+      if (column.edge) cell.classList.add("pinedge");
+      if (column.cell) {
+        const made = column.cell(row, cell, column);
+        if (made) cell.appendChild(made);
+      } else {
+        const value = column.text ? column.text(row) : (row[column.key] ?? "");
+        cell.textContent = value;
+        // Clamped columns clip; the whole value is a hover away.
+        cell.title = value;
+      }
+      tr.appendChild(cell);
+    }
+    if (spec.rowDone) spec.rowDone(tr, row);
+    return tr;
+  }
+
+  t.render = () => {
+    if (spec.before) spec.before();
+    placeNameColumns(t.columns);
+    numberPins();
+    const table = t.el();
+    // The app's one roominess (DESIGN 24.6) is drawn on this class.
+    table.classList.add("dtable");
+    const head = table.tHead || table.createTHead();
+    const headRow = head.rows[0] || head.insertRow();
+    t.sorter.header(headRow);
+    if (spec.size) {
+      t.columns.forEach((column, i) => {
+        if (/^left\d?$/.test(pinOf(column)) && !column.fixed) {
+          addColumnGrip(t, headRow.children[i], column);
+        }
+      });
+    }
+    if (spec.headDone) spec.headDone(headRow);
+
+    const body = table.tBodies[0] || table.createTBody();
+    body.textContent = "";
+    const span = t.columns.length;
+    const shown = [];
+    const main = t.sorter.apply(spec.rows());
+    const runs = spec.bands ? (sectionRuns(main, t.key + ":") || []) : [];
+    // What a band counts, "student" unless the table says otherwise.
+    for (const run of runs) run.noun = spec.noun;
+    const lead = (rows, run) => (spec.lead ? spec.lead(rows, run) : undefined);
+    let at = 0;
+    let shut = false;
+    main.forEach((row, i) => {
+      if (at < runs.length && runs[at].start === i) {
+        const run = runs[at];
+        at += 1;
+        body.appendChild(sectionBand(run, span, t.redraw,
+          lead(main.slice(run.start, run.start + run.count), run)));
+        shut = bandShut(run.key);
+      }
+      if (!shut) { body.appendChild(drawRow(row)); shown.push(row); }
+    });
+    for (const group of (spec.tail ? spec.tail() : [])) {
+      if (!group.rows.length && !group.always) continue;
+      const rows = group.sorted === false ? group.rows : t.sorter.apply(group.rows);
+      body.appendChild(sectionBand({ ...group, count: rows.length }, span,
+                                   t.redraw, lead(rows, group)));
+      if (bandShut(group.key)) continue;
+      for (const row of rows) { body.appendChild(drawRow(row)); shown.push(row); }
+    }
+    if (spec.after) spec.after(body, span);
+    t.shown = shown;
+    // After the rows exist, so the measurements use the real fonts.
+    if (spec.size) sizeColumns(t, shown);
+    else pinOffsets(table);
+    if (spec.done) spec.done(shown);
+    const scroller = scrollerOf(table);
+    if (scroller && t.watching !== scroller) {
+      t.watching = scroller;
+      new ResizeObserver(() => fitPins()).observe(scroller);
+    }
+    fitPins();
+  };
+  return t;
+}
+
+/* The frozen block's share of its scroller's width (DESIGN 26.10). */
+const PIN_SHARE = 1 / 3;
+
+/* Where a column is frozen this render -- "left", "left2", ..., "right"
+   or "" -- once a `makeTable` has decided; the wish (`pin`) before. */
+function pinOf(column) {
+  return (column.pinNow ?? column.pin) || "";
+}
+
+/* The box a table scrolls sideways in: the nearest ancestor that
+   scrolls. The frozen columns stick to it, so it is what they are a
+   share of. */
+function scrollerOf(el) {
+  for (let up = el.parentElement; up; up = up.parentElement) {
+    const x = getComputedStyle(up).overflowX;
+    if (x === "auto" || x === "scroll") return up;
+  }
+  return null;
+}
+
+/* Widths he has dragged frozen columns to, by column key, one store per
+ * table: `<key>Widths`, so the Roster's are still `rosterWidths`, where
+ * they were saved before tables were shared. Per viewer and per
+ * browser, like the name order: how wide a column reads is a property
+ * of this screen, not of the course. */
+function loadWidths(key) {
+  try { return JSON.parse(localStorage.getItem(key + "Widths") || "{}") || {}; }
   catch (err) { return {}; }
-})();
-/* The rows `sizeColumns` last measured, so a drag can re-size live. */
-let lastSized = [];
-
-function saveRosterWidths() {
-  try { localStorage.setItem(WIDTHS_KEY, JSON.stringify(rosterWidths)); }
-  catch (err) { /* a private window still gets a working roster */ }
 }
 
-/* A handle on the right edge of a frozen name heading. Drag to widen a
+function saveWidths(t) {
+  try { localStorage.setItem(t.key + "Widths", JSON.stringify(t.widths)); }
+  catch (err) { /* a private window still gets a working table */ }
+}
+
+/* A handle on the right edge of a frozen heading. Drag to widen a
  * column whose long names are cut off; double-click to give the column
  * back to the sizer. The live resize goes through `sizeColumns` itself,
- * so the second frozen column's sticking point follows the drag. */
-function addColumnGrip(th, column) {
+ * so the next frozen column's sticking point follows the drag. */
+function addColumnGrip(t, th, column) {
   const grip = document.createElement("span");
   grip.className = "colgrip";
   grip.title = "Drag to resize. Double-click to fit it again.";
   grip.addEventListener("click", e => e.stopPropagation());
   grip.addEventListener("dblclick", (e) => {
     e.stopPropagation();
-    delete rosterWidths[column.key];
-    saveRosterWidths();
-    renderRoster();
+    delete t.widths[column.key];
+    saveWidths(t);
+    t.redraw();
   });
   grip.addEventListener("pointerdown", (down) => {
     down.preventDefault();
@@ -2414,8 +2910,8 @@ function addColumnGrip(th, column) {
     const move = (e) => {
       if (Math.abs(e.clientX - down.clientX) < 2 && !moved) return;
       moved = true;
-      rosterWidths[column.key] = Math.max(40, start + e.clientX - down.clientX);
-      sizeColumns(lastSized);
+      t.widths[column.key] = Math.max(40, start + e.clientX - down.clientX);
+      sizeColumns(t, t.shown);
     };
     const up = () => {
       grip.removeEventListener("pointermove", move);
@@ -2427,9 +2923,9 @@ function addColumnGrip(th, column) {
       // the two clicks of a double-click, so "fit it again" never fired.
       if (!moved) return;
       // What the sizer actually gave it, floor included, is what is kept.
-      rosterWidths[column.key] = Math.round(th.getBoundingClientRect().width);
-      saveRosterWidths();
-      renderRoster();
+      t.widths[column.key] = Math.round(th.getBoundingClientRect().width);
+      saveWidths(t);
+      t.redraw();
     };
     grip.addEventListener("pointermove", move);
     grip.addEventListener("pointerup", up);
@@ -2509,7 +3005,10 @@ function renderRosterEmpty(hasRows) {
    people who are not in the class any more and it should not be the
    first thing the roster shows. */
 const DROPPED_BAND = "\u0000dropped";
-let shutBands = new Set([DROPPED_BAND]);
+/* Delisted runs start shut for the same reason: out of the way is what
+   delisting asked for. */
+const DELISTED_BAND = "runs:delisted";
+let shutBands = new Set([DROPPED_BAND, DELISTED_BAND]);
 
 function bandShut(key) { return shutBands.has(key); }
 
@@ -2546,16 +3045,21 @@ function sectionRuns(rows, prefix = "") {
  * The count used to be a floated span, which put it above the name's
  * baseline. The row is a flex line now, so the two sit on one.
  */
-function sectionBand(run, span, redraw) {
+/* `lead`, when given, is a cell of the table's own put before the band
+ * -- the Print tab's tick for the whole section -- and the band spans
+ * one column fewer. `run.noun` names what is counted, "student" when
+ * absent: the Print tab's spares are a band of their own. */
+function sectionBand(run, span, redraw, lead) {
   const tr = document.createElement("tr");
   // `secband`, not `band`: seating.css owns `.band` for its selection
   // rectangle, and `position: absolute` on a <tr> drops it out of the table.
   tr.className = "secband";
+  if (lead) tr.appendChild(lead);
   const td = document.createElement("td");
   // Given, not `COLUMNS.length`: the Roster is not the only table with
   // sections in it any more, and a band that spans the wrong number of
   // columns leaves a hole at the end of the row.
-  td.colSpan = span;
+  td.colSpan = lead ? span - 1 : span;
 
   const shut = bandShut(run.key);
   const button = document.createElement("button");
@@ -2571,7 +3075,8 @@ function sectionBand(run, span, redraw) {
   count.className = "secband-count";
   // "22 students", not "22": the bare number was ambiguous against a
   // table whose other numbers are ids and seeds.
-  count.textContent = `${run.count} student${run.count === 1 ? "" : "s"}`;
+  const noun = run.noun || "student";
+  count.textContent = `${run.count} ${noun}${run.count === 1 ? "" : "s"}`;
 
   /* **The band is measured against the viewport, not against the
    * table.** His words, and they name the thing exactly: this row is
@@ -2605,6 +3110,8 @@ function sectionBand(run, span, redraw) {
   label.append(icon("chev"), name);
 
   button.append(label, count);
+  // A group that needs a sentence says it here, on hover (Delisted).
+  if (run.title) button.title = run.title;
   button.onclick = () => toggleBand(run.key, redraw);
   if (shut) tr.classList.add("shut");
   td.appendChild(button);
@@ -2613,99 +3120,9 @@ function sectionBand(run, span, redraw) {
 }
 
 function renderRoster() {
-  // First, because the header, the rows and `sizeColumns` all read
-  // `COLUMNS`, and the name switch redraws through here.
-  orderRosterColumns();
-  const headRow = document.querySelector("#roster thead tr");
-  rosterSort.header(headRow);
-  // The frozen pair can be dragged wider: long names were cut off, and
-  // frozen columns are the ones that cannot be scrolled to see the rest.
-  COLUMNS.forEach((column, i) => {
-    if (column.pin === "left" || column.pin === "left2")
-      addColumnGrip(headRow.children[i], column);
-  });
-  const body = document.querySelector("#roster tbody");
-  body.textContent = "";
-
-  /* **Two groups, and a sort never mixes them.** Dropped students are
-     not part of the class any more, so they do not belong interleaved
-     with it however the table is sorted -- they are their own band at
-     the bottom, sorted inside itself by the same keys. That replaced
-     the "show dropped students" tick, which could only hide them or
-     scatter them through everyone else. */
-  const active = rosterSort.apply(students.filter(s => !isDropped(s)));
-  const dropped = rosterSort.apply(students.filter(s => isDropped(s)));
-
-  const runs = sectionRuns(active) || [];
-  let runAt = 0;
-  let shutNow = false;
-
-  const rows = [];
-  for (let i = 0; i < active.length; i += 1) {
-    if (runAt < runs.length && runs[runAt].start === i) {
-      rows.push({ band: runs[runAt] });
-      shutNow = bandShut(runs[runAt].key);
-      runAt += 1;
-    }
-    if (!shutNow) rows.push({ student: active[i] });
-  }
-  if (dropped.length) {
-    rows.push({ band: { section: "Dropped", count: dropped.length,
-                        key: DROPPED_BAND } });
-    if (!bandShut(DROPPED_BAND)) {
-      for (const s of dropped) rows.push({ student: s });
-    }
-  }
-
-  const shown = rows.filter(r => r.student).map(r => r.student);
-  for (const row of rows) {
-    if (row.band) {
-      body.appendChild(sectionBand(row.band, COLUMNS.length, renderRoster));
-      continue;
-    }
-    const student = row.student;
-    const tr = document.createElement("tr");
-    if (isDropped(student)) tr.className = "dropped";
-
-    for (const column of COLUMNS) {
-      const td = document.createElement("td");
-      if (column.cls) td.className = column.cls;
-      if (column.pin) td.classList.add("pin" + column.pin);
-      if (column.key === "_actions") {
-        // An icon, not the word: 45 rows of "drop" is 45 words of the
-        // same instruction, and the column it needed was wider than the
-        // window had to spare. Grey until you point at it, so the column
-        // is quiet and the accent says which row you are on.
-        const b = document.createElement("button");
-        b.className = "iconbtn" + (isDropped(student) ? " undo" : "");
-        b.appendChild(icon(isDropped(student) ? "restore" : "drop"));
-        b.title = isDropped(student)
-          ? "Put this student back on the roster."
-          : "Drop this student. They stay on the roster, greyed out, and "
-            + "print nothing.";
-        b.setAttribute("aria-label", b.title);
-        b.onclick = () => drop(student, !isDropped(student));
-        td.appendChild(b);
-      } else if (column.edit) {
-        td.classList.add("cell-" + column.key);
-        const input = cellInput(student, column.key, column);
-        // Clamped columns clip. The full value is a hover away rather than
-        // gone, which matters most for an email.
-        input.title = student[column.key] || "";
-        td.appendChild(input);
-      } else {
-        const value = column.text ? column.text(student)
-                                  : (student[column.key] || "—");
-        td.textContent = value;
-        td.title = value;
-      }
-      tr.appendChild(td);
-    }
-    body.appendChild(tr);
-  }
-
-  // After the rows exist, so the measurements use the real fonts.
-  sizeColumns(shown);
+  rosterTable.render();
+  const active = students.filter(s => !isDropped(s));
+  const shown = rosterTable.shown;
 
   /* The class, which is the one count about the whole table. The
      per-section numbers are on their bands and the dropped count is on
@@ -3239,42 +3656,28 @@ function loadRuns() {
   }).catch(err => toast(err.message, true));
 }
 
-function runRow(run, tbody) {
-  const tr = document.createElement("tr");
-  const add = (text, cls) => {
-    const td = document.createElement("td");
-    td.textContent = text;
-    if (cls) td.className = cls;
-    tr.appendChild(td);
-    return td;
-  };
-  const open = document.createElement("td");
+/* The run list (DESIGN 26.2): one `makeTable`, the live runs newest
+   first and the delisted ones as its last band, shut until opened, as
+   the Roster's Dropped are. They were a second table under a heading of
+   their own. */
+function runTitleCell(run, td) {
   const link = document.createElement("button");
   link.className = "rowlink";
   link.textContent = run.title;
   link.onclick = () => showRun(run.id);
-  open.appendChild(link);
+  td.appendChild(link);
   if (run.graded) {
     const chip = document.createElement("span");
     chip.className = "chip ok";
     chip.textContent = "graded";
-    open.appendChild(chip);
+    td.appendChild(chip);
   }
-  tr.appendChild(open);
+  return null;
+}
 
-  add(spokenDay(run.date) || run.date, "ro");
-  // Date and time, because two runs can share a date -- 10/19 is
-  // dated the 19th and was built at 10:43:37.
-  add(builtAt(run.built), "ro");
-  add(String(run.papers), "ro");
-  add(String(run.students), "ro");
-  add(String(run.seed), "ro seedcell");
-
-  // Last, and marked `.stretch`, so the table fills its frame and
-  // the buttons end up at the right edge rather than halfway across.
-  const actions = document.createElement("td");
-  actions.className = "stretch";
-  actions.className = "pinright";
+/* The row's buttons, in the last column, which takes the slack so they
+   sit at the table's right edge. */
+function runActions(run, actions) {
   // Graded is the only state with marks to send, so it is the only one
   // that offers to send them (DESIGN 21).
   if (run.graded) {
@@ -3321,9 +3724,38 @@ function runRow(run, tbody) {
       actions.appendChild(bin);
     }
   }
-  tr.appendChild(actions);
-  tbody.appendChild(tr);
+  return null;
 }
+
+const RUN_COLUMNS = [
+  { key: "title", label: "Title", cell: runTitleCell },
+  { key: "date", label: "Date", cls: "ro", value: (r) => r.date || "",
+    text: (r) => spokenDay(r.date) || r.date },
+  // Date and time, because two runs can share a date -- 10/19 is
+  // dated the 19th and was built at 10:43:37.
+  { key: "built", label: "Built", cls: "ro", value: (r) => r.built || "",
+    text: (r) => builtAt(r.built) },
+  { key: "papers", label: "Papers", cls: "ro", text: (r) => String(r.papers) },
+  { key: "students", label: "Students", cls: "ro", text: (r) => String(r.students) },
+  { key: "seed", label: "Seed", cls: "ro seedcell", text: (r) => String(r.seed) },
+  { key: "_act", label: "", sortable: false, cls: "stretch runacts",
+    resetHere: true, cell: runActions },
+];
+
+const runsTable = makeTable({
+  key: "runs",
+  el: () => document.getElementById("runs"),
+  columns: RUN_COLUMNS,
+  defaults: [{ key: "built", desc: true }],
+  resetTitle: "Back to newest first.",
+  rows: () => runsState.runs,
+  tail: () => [{
+    section: "Delisted", key: DELISTED_BAND, noun: "run",
+    rows: runsState.delisted,
+    title: "Out of the way, not deleted. A delisted run can still be "
+      + "opened, reprinted and relisted.",
+  }],
+});
 
 /* Forget a run, after saying what that costs.
 
@@ -3741,6 +4173,46 @@ function markClashes(rows) {
   }
 }
 
+/* ---- the print job's two rules, as the Print tab draws them ----------
+   **Second copies, on purpose.** The table has to show each paper and
+   each letter as the panel changes, before anything is saved, so it
+   cannot wait for the server. `tests/test_print_tab.py` runs these
+   under node beside the Python they copy, case by case, so the two
+   cannot drift (principle 2). */
+
+/* `assemble.wrapped`: a seat's letter in a run using `count` of the
+   chart's versions. Below the chart's count the letters wrap -- A B C D
+   with 2 is A B A B (his ruling, DESIGN 23); at 0 or above, the seat's
+   letter stands. */
+function wrappedLetter(letter, chart, count) {
+  if (!count || count >= chart.length || !chart.includes(letter)) return letter;
+  return chart[chart.indexOf(letter) % count];
+}
+
+/* `roster.paper_skills`, with where each skill came from, for the chips.
+
+   `own` is an override if there is one (`overridden`), else the answer
+   for the imported date. Empty, and importing, it is the no-choice
+   default; with no import there is no default -- the publication does
+   not carry one then. Add for everyone follows, each skill not already
+   there: `excl` if excluded for this paper (shown, crossed through, and
+   not printed), else `all`.
+
+   Returns `[{slug, kind}]`; kind is `ovr`, `own`, `def`, `all` or
+   `excl`. */
+function paperParts(own, { overridden, importing, defaults, every, exclude }) {
+  let base = (own || []).map(slug => ({ slug, kind: overridden ? "ovr" : "own" }));
+  if (!base.length && importing) {
+    base = (defaults || []).map(slug => ({ slug, kind: "def" }));
+  }
+  const out = [...base];
+  for (const slug of every || []) {
+    if (out.some(p => p.slug === slug)) continue;
+    out.push({ slug, kind: (exclude || []).includes(slug) ? "excl" : "all" });
+  }
+  return out;
+}
+
 /* --- end pure --- */
 
 /* The review grid.
@@ -3823,11 +4295,7 @@ const SCAN_READ_SAID = {
 
 function paintRow(el, row) {
   el.classList.toggle("undecided", !row.outcome);
-  for (const button of el.querySelectorAll(".review-pick")) {
-    const on = button.dataset.outcome === row.outcome;
-    button.classList.toggle("on", on);
-    button.setAttribute("aria-checked", on ? "true" : "false");
-  }
+  for (const track of el.querySelectorAll(".track")) setTrack(track, row.outcome);
 }
 
 function setOutcome(id, outcome) {
@@ -3992,11 +4460,7 @@ const MATCHED_COLUMNS = [
   // name" or "first name" and follows the switch beside it. Labelling
   // it "Last name" produced "last last name", and would have lied
   // after a swap anyway.
-  { key: "name", label: "Name", min: 180, grow: true,
-    value: r => displayName(r, "matched"),
-    sortKeys: [["sort_last", "last"], ["sort_first", "first"]],
-    headExtra: (th) => nameFormatSwitch(th, "matched"),
-    cell: matchedNameCell },
+  ...nameColumns("matched", { leadCell: matchedNameCell }),
   { key: "nameCrop", label: "Paper name", sortable: false, min: 150,
     cell: matchedNameCrop },
   { key: "section", label: "Sec", min: 62 },
@@ -4043,11 +4507,25 @@ const MATCHED_SORT = [
   { key: "sort_last", desc: false },
 ];
 
-const matchedSort = makeSorter({
+/* The matched papers (DESIGN 24). Banded by section whenever the rows
+   run by section, as every table is; under the usual sort, least sure
+   first, they do not (his answer, 2026-11-28). */
+const matchedTable = makeTable({
+  key: "matched",
+  el: () => document.getElementById("scan-matched"),
   columns: MATCHED_COLUMNS,
   defaults: MATCHED_SORT,
-  redraw: () => renderMatched(),
   resetTitle: "Back to least sure first, then section and surname.",
+  bands: true,
+  noun: "paper",
+  before: () => { buildRematchPool(reviewRows); markClashes(reviewRows); },
+  rows: () => reviewRows,
+  // Not `review-row`: that class is `display: grid`, written for the
+  // card this table replaced, and on a `<tr>` it collapses every cell
+  // to a few pixels. `setOutcome` looks rows up by this one now.
+  rowClass: (row) => "matched-row" + (row.scanned ? "" : " nopaper"),
+  rowDone: (tr, row) => { tr.dataset.id = row.id; paintRow(tr, row); },
+  redraw: () => renderMatched(),
 });
 
 /* The name-order switch, in the heading that owns it.
@@ -4132,7 +4610,7 @@ function matchedNameCrop(row) {
  * that re-matched a paper would go off by accident, and the accident
  * is silent -- the row would simply be somebody else's.
  */
-function matchedNameCell(row) {
+function matchedNameCell(row, td, column) {
   const wrap = document.createElement("span");
   wrap.className = "matched-name";
 
@@ -4189,8 +4667,9 @@ function matchedNameCell(row) {
   const name = document.createElement("button");
   name.type = "button";
   name.className = "namebtn";
-  name.textContent = displayName(row, "matched")
-    || row.sid || "(no name)";
+  name.appendChild(row.sort_last || row.sort_first
+    ? namePartText(row, column)
+    : document.createTextNode(row.sid || "(no name)"));
   if (!row.scanned) name.classList.add("dim");
   name.title = "Click if this is not whose paper this is.";
   name.onclick = () => armRematch(row.id);
@@ -4248,30 +4727,9 @@ function matchedBoxCell(row) {
 }
 
 function matchedMarkCell(row) {
-  const picks = document.createElement("span");
-  // `track` is what styles it as one pill with the verdict filled in
-  // place. It used to be keyed on `table.matched`; the drill-in draws
-  // the same control, so the class says it instead of the ancestor.
-  picks.className = "review-picks track";
-  picks.setAttribute("role", "radiogroup");
-  for (const outcome of reviewOutcomes) {
-    // "Did not sit it" is only an answer for a paper that is not
-    // here. A sheet that came back was sat, whatever is on it.
-    if (outcome.id === "absent" && row.scanned) continue;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "review-pick";
-    button.dataset.outcome = outcome.id;
-    // The glyph alone. The word is the tooltip and the accessible
-    // name -- beside the glyph it spent the width the glyph saves.
-    button.appendChild(icon(OUTCOME_GLYPH[outcome.id] || "query"));
-    button.setAttribute("aria-label", outcome.label);
-    button.title = `${outcome.label} — ${outcome.mark}`;
-    button.setAttribute("role", "radio");
-    button.onclick = () => setOutcome(row.id, outcome.id);
-    picks.appendChild(button);
-  }
-  return picks;
+  return makeTrack({ choices: markChoices(reviewOutcomes, row.scanned),
+                     value: row.outcome, label: "Mark",
+                     onPick: (id) => setOutcome(row.id, id) });
 }
 
 /* Point this paper at a different student.
@@ -4461,11 +4919,14 @@ const UNPLACED_SORT = [
   { key: "at", desc: false },
 ];
 
-const unplacedSort = makeSorter({
+const unplacedTable = makeTable({
+  key: "unplaced",
+  el: () => document.getElementById("scan-unplaced-table"),
   columns: UNPLACED_COLUMNS,
   defaults: UNPLACED_SORT,
-  redraw: () => renderUnplaced(),
   resetTitle: "Back to file, then page.",
+  rows: () => unplacedRows,
+  redraw: () => renderUnplaced(),
 });
 
 /* What a failed page is called, in a table cell.
@@ -4540,17 +5001,21 @@ const STORE_COLUMNS = [
   { key: "bytes", label: "Size", cls: "mid",
     value: r => String(r.bytes).padStart(12, "0"),
     cell: r => document.createTextNode(saidSize(r.bytes)) },
-  { key: "_bin", label: "", sortable: false, cls: "pinright",
-    cell: storeForget },
+  { key: "_bin", label: "", sortable: false, cell: storeForget },
 ];
 
-const storeSort = makeSorter({
+const storeTable = makeTable({
+  key: "store",
+  el: () => document.getElementById("scan-store-table"),
   columns: STORE_COLUMNS,
   // Newest first: the stack he wants is nearly always the last one
   // he gave it.
   defaults: [{ key: "added", desc: true }],
-  redraw: () => renderStore(),
   resetTitle: "Back to newest first.",
+  rows: () => storeRows,
+  rowClass: (row) => (row.onDisk ? "" : "gone"),
+  rowDone: (tr, row) => { tr.dataset.id = row.scan_id; },
+  redraw: () => renderStore(),
 });
 
 /* Bytes as something readable. One decimal below 10, none above:
@@ -4666,25 +5131,7 @@ function renderStore() {
   if (!box) return;
   box.hidden = !storeRows.length;
   if (!storeRows.length) return;
-  const table = document.getElementById("scan-store-table");
-  storeSort.header(table.querySelector("thead tr"));
-  const body = table.querySelector("tbody");
-  body.textContent = "";
-  for (const row of storeSort.apply(storeRows)) {
-    const tr = document.createElement("tr");
-    tr.dataset.id = row.scan_id;
-    if (!row.onDisk) tr.classList.add("gone");
-    for (const column of STORE_COLUMNS) {
-      const td = document.createElement("td");
-      if (column.cls) td.className = column.cls;
-      const made = column.cell
-        ? column.cell(row)
-        : document.createTextNode(String(row[column.key] ?? ""));
-      if (made) td.appendChild(made);
-      tr.appendChild(td);
-    }
-    body.appendChild(tr);
-  }
+  storeTable.render();
   const here = storeRows.filter(r => r.onDisk).length;
   const mb = saidSize(storeRows.reduce(
     (a, r) => a + (r.onDisk ? r.bytes : 0), 0));
@@ -4734,23 +5181,7 @@ function renderUnplaced() {
   if (!box) return;
   box.hidden = !unplacedRows.length;
   if (!unplacedRows.length) return;
-  const table = document.getElementById("scan-unplaced-table");
-  unplacedSort.header(table.querySelector("thead tr"));
-  const body = table.querySelector("tbody");
-  body.textContent = "";
-  for (const row of unplacedSort.apply(unplacedRows)) {
-    const tr = document.createElement("tr");
-    for (const column of UNPLACED_COLUMNS) {
-      const td = document.createElement("td");
-      if (column.cls) td.className = column.cls;
-      const made = column.cell
-        ? column.cell(row)
-        : document.createTextNode(String(row[column.key] ?? ""));
-      if (made) td.appendChild(made);
-      tr.appendChild(td);
-    }
-    body.appendChild(tr);
-  }
+  unplacedTable.render();
   const n = unplacedRows.length;
   document.getElementById("unplaced-count").textContent =
     `${n} page${n === 1 ? "" : "s"}`;
@@ -4940,34 +5371,8 @@ function matchedAssessmentCell(row) {
 }
 
 function renderMatched() {
-  const table = document.getElementById("scan-matched");
-  if (!table) return;
-  buildRematchPool(reviewRows);
-  markClashes(reviewRows);
-  matchedSort.header(table.querySelector("thead tr"));
-  const body = table.querySelector("tbody");
-  body.textContent = "";
-  for (const row of matchedSort.apply(reviewRows)) {
-    const tr = document.createElement("tr");
-    // Not `review-row`: that class is `display: grid`, written for
-    // the card this table replaced, and on a `<tr>` it collapses
-    // every cell to a few pixels. `setOutcome` looks rows up by this
-    // one now.
-    tr.className = "matched-row";
-    tr.dataset.id = row.id;
-    if (!row.scanned) tr.classList.add("nopaper");
-    for (const column of MATCHED_COLUMNS) {
-      const td = document.createElement("td");
-      if (column.cls) td.className = column.cls;
-      const made = column.cell
-        ? column.cell(row)
-        : document.createTextNode(String(row[column.key] ?? ""));
-      if (made) td.appendChild(made);
-      tr.appendChild(td);
-    }
-    paintRow(tr, row);
-    body.appendChild(tr);
-  }
+  if (!document.getElementById("scan-matched")) return;
+  matchedTable.render();
 }
 
 /* What the save had to say, kept on the page rather than in a toast.
@@ -5220,30 +5625,20 @@ function renderRuns() {
   const live = runsState.runs;
   const gone = runsState.delisted;
 
-  const body = document.querySelector("#runs tbody");
-  body.textContent = "";
-  for (const run of live) runRow(run, body);
+  runsTable.render();
 
   const empty = document.getElementById("runs-empty");
   empty.textContent = live.length ? "" : (
     gone.length
-      ? "Every run is delisted. They are below."
+      ? "Every run is delisted. They are in the Delisted band."
       : "Nothing has been built for this course yet. Build a print job "
         + "and it appears here.");
   empty.hidden = Boolean(live.length);
-  document.querySelector("#runs").hidden = !live.length;
+  document.querySelector("#runs").hidden = !live.length && !gone.length;
 
   const count = document.getElementById("runs-count");
   count.textContent = live.length
     ? `${live.length} run${live.length === 1 ? "" : "s"}` : "";
-
-  const wrap = document.getElementById("runs-delisted-wrap");
-  wrap.hidden = !gone.length;
-  document.getElementById("runs-delisted-count").textContent =
-    gone.length ? String(gone.length) : "";
-  const goneBody = document.querySelector("#runs-gone tbody");
-  goneBody.textContent = "";
-  for (const run of gone) runRow(run, goneBody);
 }
 
 function allRuns() {
@@ -5292,23 +5687,11 @@ async function showRun(id) {
   // rather than one per paper -- 14 rows instead of 29 for a real run.
   const byslug = {};
   for (const s of run.seeds) (byslug[s.slug] = byslug[s.slug] || []).push(s);
-  const body = document.querySelector("#run-skills tbody");
-  body.textContent = "";
-  for (const skill of run.skills) {
-    const tr = document.createElement("tr");
-    const add = (text, cls) => {
-      const td = document.createElement("td");
-      td.textContent = text;
-      if (cls) td.className = cls;
-      tr.appendChild(td);
-    };
-    add(skill.slug);
-    add(String(skill.papers), "ro");
-    add(String(skill.versions), "ro");
-    add((byslug[skill.slug] || [])
-        .map(s => `${s.version} ${s.seed}`).join("   "), "ro seedcell");
-    body.appendChild(tr);
-  }
+  runSkillRows = run.skills.map(skill => ({
+    ...skill,
+    seeds: (byslug[skill.slug] || []).map(s => `${s.version} ${s.seed}`).join("   "),
+  }));
+  runSkillsTable.render();
   document.getElementById("run-skill-count").textContent =
     `${run.skills.length} skill${run.skills.length === 1 ? "" : "s"}`;
 
@@ -5335,6 +5718,22 @@ async function showRun(id) {
   next.onclick = () => showRun(order[at + 1]);
 }
 
+/* What a run printed, one row per skill, in the run's own order until
+   sorted. A `makeTable` like every other (DESIGN 26.2). */
+let runSkillRows = [];
+const runSkillsTable = makeTable({
+  key: "runskills",
+  el: () => document.getElementById("run-skills"),
+  columns: [
+    { key: "slug", label: "Skill" },
+    { key: "papers", label: "Papers", cls: "ro", text: (r) => String(r.papers) },
+    { key: "versions", label: "Versions", cls: "ro", text: (r) => String(r.versions) },
+    { key: "seeds", label: "Seeds", cls: "ro seedcell stretch", resetHere: true },
+  ],
+  resetTitle: "Back to the run's own order.",
+  rows: () => runSkillRows,
+});
+
 async function replayRun(run) {
   const go = await ask({
     title: "Reprint this run exactly?",
@@ -5352,48 +5751,14 @@ async function replayRun(run) {
 }
 
 async function reuseRun(run) {
-  /* Fills the Print tab's form and leaves it unsaved, so it can be
-     discarded. Warns about unsaved print work first, because this
-     overwrites it -- the same courtesy `okDespitePending` does for
-     the other direction. */
-  if (printState && printDirty()) {
-    const go = await ask({
-      title: "Replace the print job you are building?",
-      body: ["The Print job tab has unsaved changes, and these settings "
-             + "would overwrite them."],
-      yes: "Replace it",
-    });
-    if (!go) return;
-  }
-  let out;
-  try {
-    out = await api("/api/run/reuse", { id: run.id });
-  } catch (err) { toast(err.message, true); return; }
-
-  /* `draft` is null until the Print tab has been opened once, and
-     Runs can be the first tab of a session -- open the app, look at
-     what was printed, reuse it. Writing into null threw a TypeError
-     and the button did nothing visible.
-
-     Loading here rather than guarding the read: the settings are
-     about to be merged *into* today's draft, so today's draft has to
-     exist first. `loadPrint` then runs a second time under `show`,
-     and leaves what is set below alone, because by then the draft
-     differs from the saved file and `printDirty()` is true. */
-  if (!printState) await loadPrint();
-  if (!printState) return;        // the load itself failed and said so
-
-  // The title and date are deliberately *not* carried over -- they are
-  // what made it that run. Today's draft keeps its own.
-  const keep = { title: draft.title, date: draft.date };
-  draft = { ...out.draft, ...keep };
-  show("print");
-  renderPrintFields();
-  renderModes();
-  renderVariants();
-  renderWho();
-  refreshPrintDirty();
-  toast("Settings loaded. Nothing is saved yet \u2014 check them, then Save.");
+  /* Fills the Print tab with a run's settings, unsaved, so it can be
+     discarded -- the same as choosing the run under Open on that tab,
+     and by the same function. It asks first if there is unsaved print
+     work, loads the tab if it has never been opened (Prior assessments
+     can be the first tab of a session), and keeps today's title and
+     date, which are what made the old run that run. */
+  await openIntoPrint("/api/run/reuse", { id: run.id }, true,
+                      `Settings from ${run.title}, ${shortSpoken(run.date)}`);
 }
 
 async function setRunFlag(id, fields) {
@@ -5528,62 +5893,101 @@ function renderMail() {
 
 /* The class list: everyone who sat, and for each one who will not get
    an email now, why not. A student already told everything has a box to
-   send again -- the one way past "only those not yet told". */
-function renderMailWho(plan) {
+   send again -- the one way past "only those not yet told".
+
+   A `makeTable` (DESIGN 26.2), with the name in the app's two columns.
+   The preview steps through the letters in the table's order, so the
+   arrows go down the list as it is shown. */
+let mailPlan = null;
+
+function mailOrder() {
+  const rows = mailTable.shown.length ? mailTable.shown
+    : (mailPlan ? mailPlan.letters : []);
+  return rows.filter(l => l.subject !== undefined);
+}
+
+/* The leading name part, as the link that shows that student's email. */
+function mailNameCell(letter, td, column) {
+  const link = document.createElement("button");
+  link.className = "rowlink";
+  link.appendChild(namePartText(letter, column));
+  if (!letter[column.key]) link.textContent = letter.name || letter.sid;
+  link.disabled = letter.subject === undefined;
+  link.onclick = () => {
+    mailState.at = mailOrder().indexOf(letter);
+    renderMailPreview(mailPlan);
+  };
+  return link;
+}
+
+/* `.warnline` goes on a span in the cell, never on the <td>: it is
+   `display: flex`, which stops a cell being a cell -- the column
+   collapsed to its 16px warning sign and the row's rule broke. */
+function warnSpan(text) {
+  const span = document.createElement("span");
+  span.className = "warnline";
+  span.textContent = text;
+  return span;
+}
+
+function mailPagesCell(letter, td) {
+  if (letter.warning) return warnSpan(letter.warning);
+  td.classList.add("ro");
+  td.textContent = String(letter.pages);
+  return null;
+}
+
+function mailStateCell(letter, td) {
   const s = mailState;
-  const body = document.querySelector("#mail-who tbody");
-  body.textContent = "";
-  const shown = plan.letters.filter(l => l.subject !== undefined);
-  for (const letter of plan.letters) {
-    const tr = document.createElement("tr");
-    const name = document.createElement("td");
-    const link = document.createElement("button");
-    link.className = "rowlink";
-    link.textContent = letter.name || letter.sid;
-    link.disabled = letter.subject === undefined;
-    link.onclick = () => {
-      s.at = shown.indexOf(letter);
-      renderMailPreview(plan);
+  if (letter.status === "sent" || s.resend.has(letter.sid)) {
+    const label = document.createElement("label");
+    label.className = "muted";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = s.resend.has(letter.sid);
+    box.onchange = () => {
+      if (box.checked) s.resend.add(letter.sid);
+      else s.resend.delete(letter.sid);
+      refreshMailPlan();
     };
-    name.appendChild(link);
-    tr.appendChild(name);
-
-    const results = document.createElement("td");
-    results.className = "ro";
-    results.textContent = letter.skills
-      .map(k => `${k.slug} ${k.word}`).join(", ");
-    tr.appendChild(results);
-
-    const pages = document.createElement("td");
-    pages.className = letter.warning ? "warnline" : "ro";
-    pages.textContent = letter.warning || String(letter.pages);
-    tr.appendChild(pages);
-
-    const state = document.createElement("td");
-    state.className = "pinright";
-    if (letter.status === "sent" || s.resend.has(letter.sid)) {
-      const label = document.createElement("label");
-      label.className = "muted";
-      const box = document.createElement("input");
-      box.type = "checkbox";
-      box.checked = s.resend.has(letter.sid);
-      box.onchange = () => {
-        if (box.checked) s.resend.add(letter.sid);
-        else s.resend.delete(letter.sid);
-        refreshMailPlan();
-      };
-      label.append(box, document.createTextNode(" send again"));
-      state.appendChild(label);
-    } else if (letter.status === "no address") {
-      state.className = "pinright warnline";
-      state.textContent = letter.reason;
-    } else if (letter.status !== "due") {
-      state.className = "pinright muted";
-      state.textContent = letter.reason;
-    }
-    tr.appendChild(state);
-    body.appendChild(tr);
+    label.append(box, document.createTextNode(" send again"));
+    return label;
   }
+  if (letter.status === "no address") return warnSpan(letter.reason);
+  if (letter.status !== "due") {
+    td.classList.add("muted");
+    td.textContent = letter.reason;
+  }
+  return null;
+}
+
+const mailTable = makeTable({
+  key: "mail",
+  el: () => document.getElementById("mail-who"),
+  columns: [
+    ...nameColumns("mail", { leadCell: mailNameCell }),
+    { key: "results", label: "Results", cls: "ro",
+      text: (l) => l.skills.map(k => `${k.slug} ${k.word}`).join(", ") },
+    { key: "pages", label: "Pages", value: (l) => (l.warning ? "" : String(l.pages)),
+      cell: mailPagesCell },
+    { key: "_state", label: "", sortable: false, cls: "stretch", resetHere: true,
+      cell: mailStateCell },
+  ],
+  defaults: [{ key: "sort_last", desc: false }, { key: "sort_first", desc: false }],
+  resetTitle: "Back to surname order.",
+  rows: () => (mailPlan ? mailPlan.letters : []),
+  // A sort keeps the letter on show: the preview follows the list's order.
+  redraw: () => {
+    const was = mailOrder()[mailState.at];
+    mailTable.render();
+    if (was) mailState.at = Math.max(0, mailOrder().findIndex(l => l.sid === was.sid));
+    renderMailPreview(mailPlan);
+  },
+});
+
+function renderMailWho(plan) {
+  mailPlan = plan;
+  mailTable.render();
   const others = plan.letters.length - plan.due;
   document.getElementById("mail-count").textContent =
     `${plan.due} of ${plan.letters.length}`
@@ -5592,7 +5996,7 @@ function renderMailWho(plan) {
 
 function renderMailPreview(plan) {
   const s = mailState;
-  const shown = plan.letters.filter(l => l.subject !== undefined);
+  const shown = mailOrder();
   const to = document.getElementById("mail-to");
   const pre = document.getElementById("mail-preview");
   const attach = document.getElementById("mail-attach");
@@ -6193,379 +6597,64 @@ async function inspectScript() {
 
 // ------------------------------------------------------------ print job --
 
-let printState = null;
-let draft = null;          // the edited copy, before Save
+/* The Print job tab (DESIGN 23).
 
-/* The two jobs this tab can assemble. Which one is chosen decides what is
-   on screen *and* what the job folder carries -- `publication_text` writes
-   only the half that applies, so a saved job cannot say "everyone sits the
-   same thing" and also hold per-student overrides. */
-const MODE_LABELS = [
-  ["chose", "Students chose",
-   "Papers come from what each student asked for, with a default for "
-   + "anyone who did not answer."],
-  ["same", "Everyone sits the same thing",
-   "One list, for the whole class. Individual choices do not apply."],
-];
+   The table is who gets what, the panel on the right is the settings,
+   and the bar along the bottom counts and builds. Everything here is an
+   edit to `draft` until Build or Save as draft writes it, and Discard
+   puts the saved one back.
 
-/* Who the run is for. A second row beside the skill modes and not a
- * third option within them: those decide *what* a student gets, this
- * decides *whether* they are in the run, and the two compose. Folded
- * together, printing for one student would have meant retyping the
- * skills they had already chosen on the form.
- */
-const WHO_LABELS = [
-  ["all", "the whole class",
-   "Every student still enrolled."],
-  ["these", "just the ones I tick",
-   "A reprint for one or two. They still get whatever the mode above "
-   + "says -- their own choices, or an override you type."],
-];
+   The rules the table shows -- which skills a paper gets, which letter
+   a seat prints -- are the build's, copied into the pure block above
+   (`paperParts`, `wrappedLetter`) and held to the Python by a test. */
 
-function whoChosen() {
-  return new Set(draft.only || []);
+let printState = null;   // the last payload: the saved draft, the class, the answers
+let draft = null;        // the edited copy, before Build or Save as draft
+let printResult = null;  // what the card over the table says, or null
+let rosterNews = null;
+let editing = null;      // the row whose skills the editor has open
+
+const KEY_CHOICES = [[0, "None"], [1, "1"], [2, "2"], [3, "3"]];
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+/* How many runs Open lists under the drafts. The server sends them all;
+   "recent" is the tab's to cut (DESIGN 23). */
+const RECENT_RUNS = 8;
+
+function pel(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
 }
 
-function isPrinting(student) {
-  return draft.who !== "these" || whoChosen().has(student.key);
-}
-
-function setPrinting(student, on) {
-  const chosen = whoChosen();
-  if (on) chosen.add(student.key);
-  else chosen.delete(student.key);
-  draft.only = [...chosen];
-  renderModes();
-  renderWho();
-  refreshPrintDirty();
-}
-
-const MODE_PICKERS = {
-  chose: [
-    ["default_when_missing", "Default when nobody chose",
-     "What a student who chose nothing gets."],
-    ["append_for_everyone", "Append for everyone",
-     "Added on top of whatever each student ends with."],
-  ],
-  same: [
-    ["simply_print", "What everyone gets",
-     "Every paper is this list."],
-  ],
-};
-
-/* Every version letter this run knows about: the chart's, plus any added
-   from the table. A pin may name a letter the chart has never heard of --
-   `assemble` draws seeds for whatever the pins name. */
-function versionsInPlay() {
-  const seen = new Set(printState.versionsAvailable || []);
-  for (const v of Object.values(draft.versions)) if (v) seen.add(v);
-  return [...seen].sort();
-}
-
-/* The letter after the highest in play, which is the one a dropdown offers
-   to add. Next-after-highest rather than first-unused: filling a gap would
-   offer C for a chart of A, B, D, which reads as a mistake rather than as
-   a new version. */
-function nextVersionLetter() {
-  const highest = versionsInPlay().reduce((m, v) => (v > m ? v : m), "@");
-  return highest >= "Z" ? "" : String.fromCharCode(highest.charCodeAt(0) + 1);
-}
-
-/* The version a student gets when this run does not move them. */
-function seatedVersion(student) {
-  return student.seatVersion || (printState.versionsAvailable || [])[0] || "A";
-}
-
-/* U+21BA. ⟲ (U+27F2) renders as an emoji on some systems and ⭯ is absent
-   from most fonts; ↺ is the glyph in common use for reset. */
-const RESET_GLYPH = "\u21BA";
-
-function resetButton(title, onClick) {
-  const b = document.createElement("button");
+function pbutton(cls, text, onClick) {
+  const b = pel("button", cls, text);
   b.type = "button";
-  b.className = "reset";
-  b.textContent = RESET_GLYPH;
-  b.title = title;
-  b.onclick = onClick;
+  if (onClick) b.onclick = onClick;
   return b;
 }
 
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
 function printDirty() {
-  return printState && JSON.stringify(draft) !== JSON.stringify(printState.draft);
+  return Boolean(printState)
+    && JSON.stringify(draft) !== JSON.stringify(printState.draft);
 }
 
 function refreshPrintDirty() {
-  saveBar("print", printDirty(), "unsaved changes to this run");
-}
-
-function skillPicker(selected, onChange) {
-  /* Checkboxes, matching the Update form tab's list. A multi-select was
-     tried first and was wrong twice: it needs ctrl-click to pick a second
-     item, which nobody discovers, and it made the same choice look like a
-     different kind of control than the one two tabs away. */
-  const box = document.createElement("div");
-  box.className = "skill-list short";
-  for (const s of printState.skills) {
-    const label = document.createElement("label");
-    label.className = "skill";
-    const tick = document.createElement("input");
-    tick.type = "checkbox";
-    tick.checked = selected.includes(s.slug);
-    label.classList.toggle("on", tick.checked);
-    tick.onchange = () => {
-      const now = [...box.querySelectorAll("input:checked")]
-        .map(i => i.dataset.slug);
-      label.classList.toggle("on", tick.checked);
-      onChange(now);
-    };
-    tick.dataset.slug = s.slug;
-    const slug = document.createElement("span");
-    slug.className = "slug";
-    slug.textContent = s.slug;
-    const desc = document.createElement("span");
-    desc.className = "desc";
-    // The name is what a row is for; the definition is what
-    // hovering it is for. See 13.4.
-    desc.textContent = s.title || s.slug;
-    desc.title = s.description || "";
-    label.append(tick, slug, desc);
-    box.appendChild(label);
-  }
-  return box;
-}
-
-function renderModes() {
-  const box = document.getElementById("modes");
-  box.textContent = "";
-
-  const head = document.createElement("div");
-  head.className = "modehead";
-  const lead = document.createElement("span");
-  lead.className = "muted";
-  lead.textContent = "This run:";
-  const seg = document.createElement("div");
-  seg.className = "segmented";
-  let activeNote = "";
-  for (const [value, label, why] of MODE_LABELS) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = label;
-    b.title = why;
-    b.setAttribute("aria-pressed", String(draft.mode === value));
-    if (draft.mode === value) activeNote = why;
-    b.onclick = () => {
-      if (draft.mode === value) return;
-      draft.mode = value;
-      // The other half's lists are kept, not cleared, so switching back
-      // restores them. They simply are not written into the job.
-      renderModes();
-      renderPullState();
-      renderVariants();
-      renderWho();
-      refreshPrintDirty();
-    };
-    seg.appendChild(b);
-  }
-  head.append(lead, seg);
-  const why = document.createElement("p");
-  why.className = "muted";
-  why.textContent = activeNote;
-  box.append(head, why);
-
-  // --- who it is for
-  const whoHead = document.createElement("div");
-  whoHead.className = "modehead";
-  const whoLead = document.createElement("span");
-  whoLead.className = "muted";
-  whoLead.textContent = "Printing for:";
-  const whoSeg = document.createElement("div");
-  whoSeg.className = "segmented";
-  let whoNote = "";
-  for (const [value, label, note] of WHO_LABELS) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = label;
-    b.title = note;
-    b.setAttribute("aria-pressed", String(draft.who === value));
-    if (draft.who === value) whoNote = note;
-    b.onclick = () => {
-      if (draft.who === value) return;
-      draft.who = value;
-      // Switching on starts with everybody ticked, so the switch by
-      // itself never changes what prints -- you then untick. Turning
-      // it off clears the list rather than keeping it, because a list
-      // left over from last week is one radio click from printing a
-      // class set as a single sheet.
-      draft.only = value === "these"
-        ? printState.students.map(s => s.key) : [];
-      renderModes();
-      renderWho();
-      refreshPrintDirty();
-    };
-    whoSeg.appendChild(b);
-  }
-  whoHead.append(whoLead, whoSeg);
-  if (draft.who === "these") {
-    const n = whoChosen().size;
-    const all = printState.students.length;
-    const count = document.createElement("span");
-    count.className = n ? "muted" : "warnline";
-    count.textContent = n ? `${n} of ${all} ticked` : "nobody ticked yet";
-    const pick = (label, keys) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "act chip";
-      b.textContent = label;
-      b.onclick = () => {
-        draft.only = keys();
-        renderModes();
-        renderWho();
-        refreshPrintDirty();
-      };
-      return b;
-    };
-    whoHead.append(count,
-                   pick("Tick all",
-                        () => printState.students.map(s => s.key)),
-                   pick("Untick all", () => []));
-  }
-  const whoWhy = document.createElement("p");
-  whoWhy.className = "muted";
-  whoWhy.textContent = whoNote;
-  box.append(whoHead, whoWhy);
-
-  for (const [key, label, note] of MODE_PICKERS[draft.mode]) {
-    const wrap = document.createElement("div");
-    wrap.className = "mode";
-    const h = document.createElement("div");
-    h.className = "mode-label";
-    h.textContent = label;
-    h.title = note;
-    const n = document.createElement("div");
-    n.className = "muted";
-    n.textContent = note;
-    wrap.append(h, n, skillPicker(draft[key], (picked) => {
-      draft[key] = picked;
-      renderVariants();
-      renderWho();
-      refreshPrintDirty();
-    }));
-    box.appendChild(wrap);
-  }
-}
-
-function skillsInPlay() {
-  /* Every slug this run could print: the three modes, each student's own
-     choices or their override, and the extras. A variant only matters for a
-     skill actually in the run. */
-  const out = new Set();
-  if (draft.mode === "same") {
-    for (const slug of draft.simply_print) out.add(slug);
-  } else {
-    for (const slug of [...draft.append_for_everyone,
-                        ...draft.default_when_missing]) out.add(slug);
-    for (const s of printState.students) {
-      for (const slug of (draft.overrides[s.key] || s.chose)) out.add(slug);
-    }
-  }
-  for (const e of draft.extras) if (e.skill) out.add(e.skill);
-  return [...out];
-}
-
-function renderVariants() {
-  const panel = document.getElementById("variants-panel");
-  const box = document.getElementById("variants");
-  box.textContent = "";
-  const relevant = skillsInPlay().filter(s => printState.variants[s]);
-  panel.hidden = relevant.length === 0;
-  for (const slug of relevant.sort()) {
-    const label = document.createElement("label");
-    label.textContent = slug;
-    const sel = document.createElement("select");
-    const none = document.createElement("option");
-    none.value = "";
-    none.textContent = "(any)";
-    sel.appendChild(none);
-    for (const option of printState.variants[slug]) {
-      const o = document.createElement("option");
-      o.value = o.textContent = option;
-      sel.appendChild(o);
-    }
-    sel.value = draft.variants[slug] || "";
-    sel.onchange = () => {
-      if (sel.value) draft.variants[slug] = sel.value;
-      else delete draft.variants[slug];
-      refreshPrintDirty();
-    };
-    label.appendChild(sel);
-    box.appendChild(label);
-  }
-  // A variant pinned for a skill no longer in the run would be carried into
-  // publication.toml and refused at build time, so drop it as it leaves.
-  for (const slug of Object.keys(draft.variants)) {
-    if (!relevant.includes(slug)) delete draft.variants[slug];
-  }
-}
-
-function renderExtras() {
-  const box = document.getElementById("extras");
-  box.textContent = "";
-  draft.extras.forEach((extra, i) => {
-    const row = document.createElement("div");
-    row.className = "extra";
-    const sel = document.createElement("select");
-    for (const s of printState.skills) {
-      const o = document.createElement("option");
-      o.value = o.textContent = s.slug;
-      o.selected = s.slug === extra.skill;
-      sel.appendChild(o);
-    }
-    sel.onchange = () => { extra.skill = sel.value; renderVariants(); refreshPrintDirty(); };
-    const n = document.createElement("input");
-    n.type = "number"; n.min = "1"; n.max = "99"; n.value = extra.copies;
-    n.onchange = () => { extra.copies = Number(n.value || 1); refreshPrintDirty(); };
-    const rm = document.createElement("button");
-    rm.className = "act";
-    rm.textContent = "Remove";
-    rm.onclick = () => { draft.extras.splice(i, 1); renderExtras(); renderVariants(); refreshPrintDirty(); };
-    row.append(sel, n, document.createTextNode(" copies"), rm);
-    box.appendChild(row);
-  });
-  // The count rides the header row, right-aligned, with no dash joining
-  // it to the name: a heading is a name, not a sentence.
-  const sheets = draft.extras.reduce((a, e) => a + Number(e.copies || 0), 0);
-  document.getElementById("extras-count").textContent =
-    sheets ? `${sheets} sheet${sheets === 1 ? "" : "s"}` : "";
-}
-
-function willGet(student) {
-  /* The same composition `roster.apply_selection_modes` does, so the table
-     says what will actually print. An override replaces the student's own
-     choices and nothing else -- the modes still apply on top. */
-  if (draft.mode === "same") return [...draft.simply_print];
-  let chosen = draft.overrides[student.key] || student.chose;
-  if (!chosen.length) chosen = draft.default_when_missing;
-  const out = [...chosen];
-  for (const s of draft.append_for_everyone) if (!out.includes(s)) out.push(s);
-  return out;
-}
-
-/* Which day a student's choices were made for, against the day this job
-   prints.
-
-   `chose` on its own cannot be told from last week's `chose`. On
-   2026-10-23 the roster still held 10/16's answers -- identical to what
-   had printed that day -- because the assessment date had not been moved
-   on, so every pull re-fetched the same responses and this table showed
-   them with complete confidence. The same thing had happened on 10/16.
-
-   "unknown" is its own answer and is never drawn as agreement: a roster
-   written before `chose_for` existed has choices and no date, and
-   colouring those as current would make the whole thing decorative. */
-function choiceAge(student) {
-  if (!student.chose.length) return "none";
-  if (!student.choseFor) return "unknown";
-  return student.choseFor === (draft.date || "") ? "current" : "stale";
+  const dirty = printDirty();
+  // Drawn whenever the tab is: Build always applies (DESIGN 23).
+  saveBar("print", dirty, "", !document.getElementById("view-print").hidden);
+  // A dot, not a word (his ruling, 2026-11-27) -- the mark the rail
+  // already uses for the same fact. The words stay for a screen reader
+  // and on hover.
+  const mark = document.querySelector("#print-bar .dirty");
+  mark.classList.toggle("pdot", dirty);
+  mark.title = dirty ? "Unsaved changes" : "";
+  mark.setAttribute("aria-label", dirty ? "Unsaved changes" : "");
+  mark.setAttribute("role", dirty ? "img" : "presentation");
+  document.getElementById("print-revert").hidden = !dirty;
 }
 
 function spokenDay(iso) {
@@ -6579,517 +6668,1107 @@ function spokenDay(iso) {
   return `${days[new Date(y, m - 1, d).getDay()]}, ${m}/${d}`;
 }
 
-function badSlugs(slugs) {
-  const known = new Set(printState.skills.map(s => s.slug));
-  return slugs.filter(s => !known.has(s));
+/* `Fri 11/21`: a day among others, in a menu or a box. */
+function shortSpoken(iso) {
+  const long = spokenDay(iso);
+  return long ? long.slice(0, 3) + " " + long.split(", ")[1] : "";
 }
 
-function renderStale() {
-  /* Two different wrongnesses, reported separately because they are
-     fixed differently.
+// ---- what the table and the counts are made of -------------------------
 
-     The assessment date disagreeing with the job date is the *cause*:
-     a pull scopes by the assessment, so while those differ it keeps
-     fetching the wrong week however many times you press it. Fixing
-     that is a Setup edit, and it comes first.
+const importing = () => Boolean(draft.import_from);
+const skillTitle = (slug) =>
+  (printState.skills.find(s => s.slug === slug) || {}).title || slug;
 
-     Rows carrying another day's answers are the *symptom*, and can
-     outlive the cause -- the date can be corrected and 26 people still
-     hold last week's picks until the next pull lands. */
-  const strip = document.getElementById("who-stale");
-  strip.textContent = "";
-  const lines = [];
-
-  const av = (printState.assessment || {}).date || "";
-  if (av && draft.date && av !== draft.date) {
-    lines.push(`This job is for ${spokenDay(draft.date)}, but the course `
-               + `says the next assessment is ${spokenDay(av)}. A pull `
-               + `scopes by the assessment, so it will keep fetching `
-               + `${spokenDay(av)} until that is changed on Update form.`);
-  }
-
-  const counts = { stale: 0, unknown: 0 };
-  for (const student of printState.students) {
-    if (draft.overrides[student.key]) continue;
-    const age = choiceAge(student);
-    if (age in counts) counts[age] += 1;
-  }
-  if (counts.stale) {
-    lines.push(`${counts.stale} student${counts.stale === 1 ? "'s" : "s'"} `
-               + `choices were made for another day.`);
-  }
-  if (counts.unknown) {
-    lines.push(`${counts.unknown} student${counts.unknown === 1 ? "" : "s"} `
-               + `${counts.unknown === 1 ? "has" : "have"} choices the `
-               + `roster cannot date. They were written before printit `
-               + `recorded this; pull again to date them.`);
-  }
-
-  // Silent when nothing is at stake -- the rule the cross-tab warning
-  // had to learn. In "same" mode nobody's own choices are used at all,
-  // so none of this applies.
-  if (!lines.length || draft.mode === "same") { strip.hidden = true; return; }
-  for (const text of lines) {
-    const p = document.createElement("span");
-    p.textContent = text;
-    strip.appendChild(p);
-  }
-  strip.hidden = false;
+function chartLetters() {
+  return printState.versionsAvailable.length
+    ? printState.versionsAvailable : ["A"];
 }
 
-function renderWho() {
-  const body = document.querySelector("#who tbody");
-  body.textContent = "";
-  // The column only exists while the run names its students. Forty-three
-  // permanently-ticked boxes would be furniture.
-  const picking = draft.who === "these";
-  document.getElementById("who-pick-head").hidden = !picking;
-  let papers = 0;
-  let getting = 0;
-  for (const student of printState.students) {
-    const gets = willGet(student);
-    const printing = isPrinting(student);
-    // A student who is not in the run contributes no paper, however
-    // many skills they chose. Counting them would make the header
-    // promise pages the build will not produce.
-    if (printing) {
-      papers += gets.length;
-      if (gets.length) getting += 1;
-    }
-    const tr = document.createElement("tr");
-    tr.classList.toggle("notprinting", !printing);
-    if (picking) {
-      const td = document.createElement("td");
-      td.className = "pickcell";
-      const box = document.createElement("input");
-      box.type = "checkbox";
-      box.checked = printing;
-      box.setAttribute("aria-label", `print for ${student.display}`);
-      box.onchange = () => setPrinting(student, box.checked);
-      td.appendChild(box);
-      tr.appendChild(td);
-    }
-    const add = (text, cls) => {
-      const td = document.createElement("td");
-      td.textContent = text;
-      if (cls) td.className = cls;
-      tr.appendChild(td);
-      return td;
-    };
-    // `display` is the printed name; `name` is still what identifies the
-    // student in the roster file, so it stays on hover.
-    const nameCell = add(student.display);
-    if (student.display !== student.name) nameCell.title = student.name;
-    add(student.section, "ro");
+function versionCount() {
+  return draft.version_count || chartLetters().length;
+}
 
-    // Version. The seat's letter unless this run moves them -- and the
-    // seat's letter is simply the one selected, not a second entry above
-    // the list. Showing it twice said nothing the outline does not.
-    const seated = seatedVersion(student);
-    const moved = Boolean(student.version) && student.version !== seated;
-    const vtd = document.createElement("td");
-    const vwrap = document.createElement("div");
-    vwrap.className = "cellwrap";
-    const vsel = document.createElement("select");
-    vsel.className = "vpick";
-    for (const letter of versionsInPlay()) {
-      const o = document.createElement("option");
-      o.value = letter;
-      o.textContent = letter;
-      vsel.appendChild(o);
+/* The letters this run uses: the chart's first `count`, or all of them
+   and then the next capitals after its last. */
+function runLetters() {
+  const chart = chartLetters();
+  const n = versionCount();
+  if (n <= chart.length) return chart.slice(0, n);
+  const out = [...chart];
+  for (const L of LETTERS) {
+    if (out.length >= n) break;
+    if (!out.includes(L) && L > chart[chart.length - 1]) out.push(L);
+  }
+  return out;
+}
+
+function seatLetter(student) {
+  return wrappedLetter(student.seatVersion || chartLetters()[0],
+                       chartLetters(), draft.version_count);
+}
+
+function letterOf(row) {
+  if (row.spare) return row.spare.version;   // "" is drawn
+  return draft.versions[row.key] || seatLetter(row);
+}
+
+function answerOf(student) {
+  const day = printState.answers[draft.import_from] || {};
+  return day[student.key] || null;
+}
+
+function overrideOf(key) {
+  return Object.prototype.hasOwnProperty.call(draft.overrides, key)
+    ? draft.overrides[key] : null;
+}
+
+function partsFor(row) {
+  const common = {
+    importing: importing(),
+    defaults: draft.default_when_missing,
+    every: draft.append_for_everyone,
+  };
+  if (row.spare) {
+    return paperParts(row.spare.skills,
+                      { ...common, overridden: true, exclude: row.spare.exclude });
+  }
+  const ovr = overrideOf(row.key);
+  const answer = answerOf(row);
+  const own = ovr !== null ? ovr : (importing() && answer ? answer.skills : []);
+  return paperParts(own, { ...common, overridden: ovr !== null,
+                           exclude: draft.exclude[row.key] || [] });
+}
+
+const printedSlugs = (row) =>
+  partsFor(row).filter(p => p.kind !== "excl").map(p => p.slug);
+
+function ticked(student) {
+  return draft.who !== "these" || draft.only.includes(student.key);
+}
+
+/* Ticks are `who` and `only`: everyone ticked is "all", anything less is
+   "these" with the ticked keys (DESIGN 23). */
+function setTicked(keys, on) {
+  const all = printState.students.map(s => s.key);
+  const chosen = new Set(draft.who === "these" ? draft.only : all);
+  for (const k of keys) {
+    if (on) chosen.add(k); else chosen.delete(k);
+  }
+  if (all.every(k => chosen.has(k))) {
+    draft.who = "all";
+    draft.only = [];
+  } else {
+    draft.who = "these";
+    draft.only = all.filter(k => chosen.has(k));
+  }
+}
+
+const spareRows = () => draft.spares.map((spare, i) => ({ spare, index: i }));
+const rowsPrinting = () => [
+  ...printState.students.filter(ticked),
+  ...spareRows().filter(r => r.spare.on),
+];
+
+function skillsInPlay() {
+  const set = new Set();
+  for (const row of rowsPrinting()) for (const s of printedSlugs(row)) set.add(s);
+  return printState.skills.map(s => s.slug).filter(s => set.has(s));
+}
+
+function tallies() {
+  const rows = rowsPrinting();
+  const papers = rows.reduce((n, r) => n + printedSlugs(r).length, 0);
+  let keys = 0;
+  if (draft.keys) {
+    const pairs = new Set();
+    for (const r of rows) {
+      for (const s of printedSlugs(r)) pairs.add(s + "\u0000" + (letterOf(r) || "?"));
     }
-    const next = nextVersionLetter();
-    if (next) {
-      const add = document.createElement("option");
-      add.value = ADD_VERSION;
-      add.textContent = "+ " + next;
-      add.title = `Add version ${next} and put this student on it.`;
-      vsel.appendChild(add);
+    keys = pairs.size * (draft.key_copies || 1);
+  }
+  return {
+    // Students who get a paper, as the build counts them.
+    students: printState.students.filter(s => ticked(s) && printedSlugs(s).length).length,
+    papers, keys,
+    spares: draft.spares.filter(s => s.on).length,
+  };
+}
+
+/* What stops a build, each with the control that fixes it. A courtesy:
+   the server refuses a bad build whatever this says (DESIGN 23). */
+function blockers() {
+  const out = [];
+  const go = (sel) => () => flashControl(document.querySelector(sel));
+  if (!printState.hasRoster) out.push({ text: "This course has no roster yet", go: () => {} });
+  if (!printState.hasBank) out.push({ text: "This course names no bank", go: () => {} });
+  if (!printState.hasRoster || !printState.hasBank) return out;
+  if (!draft.date) out.push({ text: "Set the date", go: go("#p-date-btn") });
+  if (draft.who === "these" && !draft.only.length) {
+    out.push({ text: "Tick at least one student", go: go("#p-head") });
+  }
+  for (const slug of skillsInPlay()) {
+    if (printState.variants[slug] && !draft.variants[slug]) {
+      out.push({ text: `Choose a variant for ${slug}`,
+                 go: go(`[data-var="${slug}"]`) });
     }
-    vsel.value = student.version || seated;
-    vsel.classList.toggle("moved", moved);
-    vsel.title = moved
-      ? `Moved to ${student.version} for this run; the seat gives ${seated}.`
-      : `The version this seat gives. Change it for this run only.`;
-    vsel.onchange = () => {
-      const picked = vsel.value === ADD_VERSION ? nextVersionLetter() : vsel.value;
-      // Choosing the seat's own letter is not a move, so it clears the pin
-      // rather than recording one that changes nothing.
-      if (picked && picked !== seated) draft.versions[student.key] = picked;
-      else delete draft.versions[student.key];
-      student.version = draft.versions[student.key] || "";
-      renderWho();
-      refreshPrintDirty();
-    };
-    vwrap.appendChild(vsel);
-    const vreset = resetButton(`Back to ${seated}, the seat's version.`, () => {
-      delete draft.versions[student.key];
-      student.version = "";
-      renderWho();
-      refreshPrintDirty();
+  }
+  // A student with no skills is not a blocker: not every student needs
+  // one for a print job, and the build simply prints them nothing (his
+  // point, 2026-11-27). A spare with none is, because a spare row exists
+  // only to print something.
+  draft.spares.forEach((spare, i) => {
+    if (spare.on && !printedSlugs({ spare }).length) {
+      out.push({ text: `Spare ${i + 1} has no skills`, go: go(`[data-row="spare${i}"]`) });
+    }
+  });
+  if (importing()) {
+    const odd = printState.students.filter(s => ticked(s) && overrideOf(s.key) === null
+      && (answerOf(s) || { unknown: [] }).unknown.length);
+    if (odd.length) {
+      out.push({ text: `${plural(odd.length, "answer names", "answers name")} `
+                       + `something that is not a skill`,
+                 go: go(`[data-row="${odd[0].key}"]`) });
+    }
+  }
+  return out;
+}
+
+/* The settings panel in or out, remembered per browser as the rail's
+   collapse is (his ask, 2026-11-27). `moving` false is the page
+   loading: it starts where it was left, without sliding there. */
+function showPrintSide(on, moving) {
+  setDock("p-side", "p-rail", on, moving);
+  try { localStorage.setItem("printSideShut", on ? "0" : "1"); } catch { /* fine */ }
+}
+
+/* ---- a side panel and its rail (DESIGN 25) -----------------------------
+ *
+ * The one way a side panel opens and shuts, on Print and on Progress.
+ * The button is on the panel, at its top-right corner; put away, the
+ * panel leaves a 28px rail at the same edge with its button in the same
+ * spot, so the button is found where the panel is and never moves. The
+ * header toggle this replaced was far from the panel it opened, and
+ * Progress had nowhere to put one (his eye, 2026-11-28). */
+function setDock(boxId, railId, open, moving = true) {
+  const box = document.getElementById(boxId);
+  if (moving) slidePanel(box, open);
+  else { box.hidden = !open; box.classList.toggle("out", !open); }
+  document.getElementById(railId).hidden = open;
+}
+
+/* `opens`: the rail's button, which brings the panel out. The panel's
+   own puts it away. One glyph, the rail's turned round. */
+function dockButton(button, opens) {
+  button.appendChild(icon("dchev"));
+  button.title = opens ? "Bring the panel out" : "Put the panel away";
+  button.setAttribute("aria-label", button.title);
+  button.setAttribute("aria-expanded", String(!opens));
+}
+
+function flashControl(node) {
+  if (!node) return;
+  // A blocker can point into the settings while they are put away.
+  if (node.closest("#p-side") && document.getElementById("p-side").hidden) {
+    showPrintSide(true, false);
+  }
+  node.scrollIntoView({ block: "center", behavior: "smooth" });
+  node.classList.remove("pflash");
+  void node.offsetWidth;
+  node.classList.add("pflash");
+  const f = node.matches("input, select, button")
+    ? node : node.querySelector("select, input, button");
+  if (f) setTimeout(() => f.focus({ preventScroll: true }), 300);
+}
+
+// ---- the header ---------------------------------------------------------
+
+function renderPrintHead() {
+  const title = document.getElementById("p-title");
+  if (document.activeElement !== title) title.value = draft.title || "";
+  document.getElementById("p-date").value = draft.date || "";
+  document.getElementById("p-date-text").textContent =
+    shortSpoken(draft.date) || "Set a date";
+  document.querySelector(".pdate").classList.toggle("pneed", !draft.date);
+}
+
+// ---- the panel ----------------------------------------------------------
+
+function renderTiles(id, list, onChange) {
+  const box = document.getElementById(id);
+  box.textContent = "";
+  for (const { slug, title } of printState.skills) {
+    const b = pbutton("ptile", slug, () => {
+      const at = list.indexOf(slug);
+      if (at >= 0) list.splice(at, 1); else list.push(slug);
+      onChange();
     });
-    // Hidden rather than absent, so the column does not resize as rows
-    // move on and off their default.
-    vreset.classList.toggle("off", !moved);
-    vwrap.appendChild(vreset);
-    vtd.appendChild(vwrap);
-    tr.appendChild(vtd);
+    b.title = title;
+    b.setAttribute("aria-pressed", String(list.includes(slug)));
+    box.appendChild(b);
+  }
+}
 
-    // The cell says what they get; its mark says whether that is this
-    // run's answer. An override is the instructor's own decision for
-    // this job, so it is never stale whatever the roster holds.
-    const getsCell = add(gets.join(", ") || "—");
-    const age = draft.overrides[student.key] ? "current" : choiceAge(student);
-    if (age === "stale" || age === "unknown") {
-      // Not `age` itself: `stale` is already the page-is-older-than-the-
-      // server banner, `position: fixed` with a warn background, so
-      // `td.aged.stale` lifted one table cell out of the table and
-      // parked it at the bottom of the window. Fourth class collision
-      // in this app and the first inside a single stylesheet.
-      getsCell.classList.add("aged", age === "stale" ? "otherday" : "nodate");
-      getsCell.appendChild(document.createTextNode(" "));
-      const mark = document.createElement("span");
-      mark.className = "agemark";
-      mark.textContent = age === "stale"
-        ? spokenDay(student.choseFor) : "undated";
-      getsCell.appendChild(mark);
-      getsCell.title = age === "stale"
-        ? `Chosen for ${spokenDay(student.choseFor)}, not `
-          + `${spokenDay(draft.date) || "this run"}. Pull again, or `
-          + `override.`
-        : `The roster does not say which assessment this was chosen `
-          + `for. Pull again to date it.`;
+/* A `psel` in a box carrying the app's own `chev`, turned down. The
+   box is what the layout places; the select fills it. Returns the box,
+   so a caller can `append(selectArrow(sel))`; given a select already
+   on the page, it puts the box where the select was. */
+function selectArrow(sel) {
+  const box = pel("span", "pselbox");
+  if (sel.parentNode) sel.replaceWith(box);
+  box.append(sel, icon("chev"));
+  return box;
+}
+
+function renderImport() {
+  const sel = document.getElementById("p-from");
+  sel.textContent = "";
+  const none = pel("option", null, "None");
+  none.value = "";
+  sel.appendChild(none);
+  const dates = printState.importDates.map(d => d.date);
+  // A saved date nobody has answered for is still the setting, and is
+  // shown as such rather than quietly turned into None.
+  if (draft.import_from && !dates.includes(draft.import_from)) {
+    const o = pel("option", null, `${shortSpoken(draft.import_from)} (no answers)`);
+    o.value = draft.import_from;
+    sel.appendChild(o);
+  }
+  for (const d of printState.importDates) {
+    const o = pel("option", null, shortSpoken(d.date));
+    o.value = d.date;
+    sel.appendChild(o);
+  }
+  sel.value = draft.import_from;
+
+  const line = document.getElementById("p-responses");
+  line.textContent = "";
+  line.hidden = !importing();
+  if (importing()) {
+    // One fraction, "17 of 38 responded" (his pick and his word,
+    // 2026-11-28). The number in the ink colour, not amber: a class
+    // where some did not answer is ordinary, not a warning.
+    const answered = printState.students.filter(s => answerOf(s)).length;
+    const total = printState.students.length;
+    line.append(pel("b", null, String(answered)), ` of ${total} responded`);
+  }
+  document.getElementById("pg-noans").hidden = !importing();
+  document.getElementById("p-pull").hidden = !printState.hasForm;
+}
+
+function renderVariants() {
+  const box = document.getElementById("p-vars");
+  box.textContent = "";
+  const slugs = skillsInPlay().filter(s => printState.variants[s]);
+  document.getElementById("pg-vars").hidden =
+    !slugs.length && !printState.variantProblems.length;
+  for (const slug of slugs) {
+    const row = pel("div", "pvar" + (draft.variants[slug] ? "" : " pneed"));
+    row.dataset.var = slug;
+    const label = pel("span", "pvarslug", slug);
+    label.title = skillTitle(slug);
+    const ctl = pel("select", "psel");
+    ctl.setAttribute("aria-label", `${slug} variant`);
+    if (!draft.variants[slug]) {
+      const o = pel("option", null, "Choose");
+      o.value = "";
+      o.disabled = true;
+      ctl.appendChild(o);
     }
+    const names = printState.variantNames[slug] || {};
+    for (const code of printState.variants[slug]) {
+      const o = pel("option", null, names[code] || code);
+      o.value = code;
+      o.title = code;
+      ctl.appendChild(o);
+    }
+    ctl.value = draft.variants[slug] || "";
+    ctl.onchange = () => { draft.variants[slug] = ctl.value; renderPrint(); };
+    row.append(label, selectArrow(ctl));
+    box.appendChild(row);
+  }
+  for (const problem of printState.variantProblems) {
+    box.appendChild(pel("p", "warnline", problem));
+  }
+}
 
-    const td = document.createElement("td");
-    // Paired with the heading's class: one rule hides both, which is
-    // what stops a hidden column shifting the ones after it.
-    td.className = "overridecell";
-    const owrap = document.createElement("div");
-    owrap.className = "cellwrap";
-    const input = document.createElement("input");
-    input.value = (draft.overrides[student.key] || []).join(", ");
-    input.placeholder = student.chose.join(", ") || "nothing chosen";
-    input.spellcheck = false;
-    const check = () => {
-      const slugs = input.value.split(",").map(s => s.trim()).filter(Boolean);
-      const bad = badSlugs(slugs);
-      input.classList.toggle("bad", bad.length > 0);
-      // Named as you type, because "W9" and "W4" differ by one key and the
-      // build would only say so after writing a job folder.
-      input.title = bad.length ? "not in the bank: " + bad.join(", ") : "";
-      return slugs;
-    };
-    input.oninput = check;
-    input.onchange = () => {
-      const slugs = check();
-      if (slugs.length) draft.overrides[student.key] = slugs;
-      else delete draft.overrides[student.key];
-      renderVariants();
-      renderWho();
-      refreshPrintDirty();
-    };
-    check();
-    owrap.appendChild(input);
-    // Beside the box rather than inside it: an overlay would sit on top of
-    // the text it is there to clear, and the two columns read the same
-    // when their controls are in the same place.
-    const oreset = resetButton("Clear this override; use what they chose.",
-      () => {
-        delete draft.overrides[student.key];
-        renderVariants();
-        renderWho();
-        refreshPrintDirty();
+function setVersionCount(n) {
+  const clamped = Math.max(1, Math.min(LETTERS.length, n));
+  // The chart's own count is stored as 0, so a later change to the chart
+  // is followed rather than pinned (DESIGN 23).
+  draft.version_count = clamped === chartLetters().length ? 0 : clamped;
+  renderPrint();
+}
+
+function renderVersions() {
+  const n = versionCount();
+  const chart = chartLetters();
+  const box = document.getElementById("p-versions");
+  const input = document.getElementById("p-ver-count");
+  if (document.activeElement !== input) input.value = String(n);
+  const over = n > chart.length;
+  box.classList.toggle("pover", over);
+  const note = document.getElementById("p-ver-note");
+  note.hidden = !over;
+  const chartSays = printState.versionsAvailable.length
+    ? `The chart has ${chart.length}.`
+    : "There is no seating chart, so every seat is A.";
+  note.textContent = over
+    ? `${chartSays} Letters past ${chart[chart.length - 1]} are given by `
+      + `hand, in the table.` : "";
+  document.getElementById("p-ver-down").disabled = n <= 1;
+}
+
+function renderInclude() {
+  for (const id of ["p-names", "p-ids", "p-codes"]) {
+    const b = document.getElementById(id);
+    b.setAttribute("aria-pressed", String(draft[b.dataset.field] !== false));
+  }
+}
+
+/* Answer keys: None, 1, 2, 3, and a box for any other number as the
+   track's last segment. The box stays put while the buttons are redrawn
+   in front of it: it may have the focus. */
+function renderKeys() {
+  const custom = document.getElementById("p-key-copies");
+  const value = draft.keys ? (draft.key_copies || 1) : 0;
+  const listed = KEY_CHOICES.some(([n]) => n === value);
+  makeTrack({
+    el: document.getElementById("p-keys"), size: "fill", label: "Answer keys",
+    choices: KEY_CHOICES.map(([n, text]) => ({ value: n, text })),
+    value: listed ? value : null,
+    box: custom, boxOn: !listed,
+    onPick: (n) => {
+      draft.keys = n > 0;
+      if (n > 0) draft.key_copies = n;
+      renderPrint();
+    },
+  });
+  if (document.activeElement !== custom) custom.value = listed ? "" : String(value);
+}
+
+function renderPanel() {
+  renderImport();
+  renderTiles("p-noans", draft.default_when_missing, renderPrint);
+  renderTiles("p-every", draft.append_for_everyone, renderPrint);
+  renderVariants();
+  renderVersions();
+  renderInclude();
+  renderKeys();
+}
+
+// ---- the table ----------------------------------------------------------
+
+const KIND_WORD = {
+  own: "chose", ovr: "set by hand", def: "no-choice default",
+  all: "added for everyone", excl: "excluded for this paper",
+};
+
+function chip(part) {
+  const c = pel("span", "pchip pk-" + part.kind, part.slug);
+  c.title = `${skillTitle(part.slug)} (${KIND_WORD[part.kind]})`;
+  return c;
+}
+
+/* One box over two parts: what this paper is for (chose, set by hand,
+   or the default -- one at a time, so one part), then what everyone
+   gets. Clicking anywhere opens the editor (DESIGN 23). */
+function skillsBox(row) {
+  const parts = partsFor(row);
+  const box = pel("div", "pskills");
+  box.tabIndex = 0;
+  box.setAttribute("role", "button");
+  box.title = "Change this paper's skills";
+  const mine = pel("span", "pskills-own");
+  const all = pel("span", "pskills-all");
+  for (const p of parts) (p.kind === "all" || p.kind === "excl" ? all : mine).appendChild(chip(p));
+  if (!mine.childNodes.length) mine.appendChild(pel("span", "pnone", importing() || row.spare ? "none" : ""));
+  box.append(mine, all);
+  box.onclick = (e) => { e.stopPropagation(); openEditor(row, box); };
+  box.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); box.click(); }
+  };
+  return box;
+}
+
+function tickBox(label, checked, indeterminate, onChange) {
+  const box = pel("input");
+  box.type = "checkbox";
+  box.checked = checked;
+  box.indeterminate = indeterminate;
+  box.setAttribute("aria-label", label);
+  box.onchange = () => onChange(box.checked);
+  return box;
+}
+
+function versionCell(row) {
+  const wrap = pel("span", "pver");
+  const sel = pel("select", "psel");
+  sel.setAttribute("aria-label", "Version");
+  const letters = runLetters();
+  const current = letterOf(row);
+  if (row.spare) {
+    const drawn = pel("option", null, "Drawn");
+    drawn.value = "";
+    sel.appendChild(drawn);
+  }
+  for (const L of letters) {
+    const o = pel("option", null, L);
+    o.value = L;
+    sel.appendChild(o);
+  }
+  // A move to a letter outside the run's still prints that letter, so it
+  // is shown rather than hidden behind the nearest one.
+  if (current && !letters.includes(current)) {
+    const o = pel("option", null, current);
+    o.value = current;
+    sel.appendChild(o);
+  }
+  sel.value = current;
+  const moved = !row.spare && Boolean(draft.versions[row.key]);
+  wrap.classList.toggle("pmoved", moved);
+  sel.onchange = () => {
+    if (row.spare) row.spare.version = sel.value;
+    else if (sel.value === seatLetter(row)) delete draft.versions[row.key];
+    else draft.versions[row.key] = sel.value;
+    renderPrint();
+  };
+  wrap.appendChild(selectArrow(sel));
+  if (moved) {
+    const back = pbutton("iconbtn tiny", "", () => {
+      delete draft.versions[row.key];
+      renderPrint();
+    });
+    back.appendChild(icon("reset"));
+    back.title = `Back to the seat's version, ${seatLetter(row)}`;
+    back.setAttribute("aria-label", back.title);
+    wrap.appendChild(back);
+  }
+  return wrap;
+}
+
+/* Where each paper comes in the stack, 1 up: the ticked students in
+   seating order, which is print order, then the ticked spares, which
+   `assemble` puts after everyone (`build_spares`). A row that does not
+   print has no place, and shows a dash. Keys are `rowKey`'s. Worked out
+   once a render, in `before`. */
+let printPlaces = new Map();
+function stackPlaces() {
+  const at = new Map();
+  let n = 0;
+  for (const s of printState.students) if (ticked(s)) at.set(s.key, ++n);
+  for (const r of spareRows()) if (r.spare.on) at.set("spare" + r.index, ++n);
+  return at;
+}
+
+/* A row of the Print table is a student or a spare (`{spare, index}`). */
+const rowKey = (r) => (r.spare ? "spare" + r.index : r.key);
+const rowPrints = (r) => (r.spare ? r.spare.on : ticked(r));
+
+function tickCell(r) {
+  return r.spare
+    ? tickBox(`Print spare ${r.index + 1}`, r.spare.on, false,
+              (on) => { r.spare.on = on; renderPrint(); })
+    : tickBox(`Print for ${r.display}`, ticked(r), false,
+              (on) => { setTicked([r.key], on); renderPrint(); });
+}
+
+/* The leading name cell: a student's part of the name, or a spare's
+   label and its remove button. */
+function printLeadName(r, td, column) {
+  if (!r.spare) return namePartText(r, column);
+  td.classList.add("pspare");
+  td.append(`Spare ${r.index + 1}`);
+  const rm = pbutton("iconbtn tiny", "", () => {
+    draft.spares.splice(r.index, 1);
+    renderPrint();
+  });
+  rm.appendChild(icon("cross"));
+  rm.title = "Remove this spare";
+  rm.setAttribute("aria-label", rm.title);
+  return rm;
+}
+
+/* A band's first cell: the tick for the whole group, in the frozen tick
+   column. The band itself is the shared one (`sectionBand`). */
+function bandTick(label, on, total, onChange) {
+  const td = pel("td", "ptick pinleft");
+  td.appendChild(tickBox(`Print for all of ${label}`, on === total && total > 0,
+                         on > 0 && on < total, onChange));
+  return td;
+}
+
+/* `order` is the place in seating order, which is print order: the
+   order the server sends. It sorts by that even for a row that does
+   not print, which shows a dash, so ticking a box never moves a row. */
+const seatPlace = (s) => String(printState.students.indexOf(s)).padStart(4, "0");
+
+const PRINT_COLUMNS = [
+  { key: "tick", label: "", sortable: false, cls: "ptick", pin: "left",
+    fixed: true, cell: tickCell,
+    headExtra: (th) => {
+      const on = printState.students.filter(ticked).length;
+      th.appendChild(tickBox("Print for every student",
+        on === printState.students.length && on > 0,
+        on > 0 && on < printState.students.length,
+        (all) => { setTicked(printState.students.map(s => s.key), all); renderPrint(); }));
+    } },
+  ...nameColumns("print", { cls: "pname", leadCell: printLeadName }),
+  // Not frozen (his ask, 2026-11-28): the frozen block is the tick and
+  // the name, which is what says whose row it is (DESIGN 26.3).
+  { key: "order", label: "#", cls: "porder", value: seatPlace,
+    text: (r) => String(printPlaces.get(rowKey(r)) || "—") },
+  { key: "section", label: "Sec", cls: "psec", text: (r) => (r.spare ? "" : r.section) },
+  { key: "ver", label: "Ver", cls: "pvercell", value: (r) => letterOf(r),
+    cell: versionCell },
+  // "Individual", over the paper's own part, beside "Everyone" over
+  // the other: the two say whose the skills are (his words, 2026-11-28;
+  // "Skills" said only what they were, "Per student" and "For
+  // everyone" were the first try).
+  { key: "skills", label: "Individual", cls: "pskillcell",
+    value: (r) => printedSlugs(r).join(" "), resetHere: true,
+    cell: (r) => skillsBox(r) },
+];
+
+/* The Print table (DESIGN 23, 24). Sorted by # -- print order -- unless
+   he sorts otherwise; banded by section wherever the rows run by
+   section; the spares their own group at the bottom, in their own
+   order, as the Roster's Dropped are. */
+const printTable = makeTable({
+  key: "print",
+  el: () => document.getElementById("p-who"),
+  columns: PRINT_COLUMNS,
+  defaults: [{ key: "order", desc: false }],
+  resetTitle: "Back to print order.",
+  bands: true,
+  before: () => { printPlaces = stackPlaces(); },
+  rows: () => printState.students,
+  tail: () => [{ section: "Spares", noun: "spare", key: "print:spares",
+                 rows: spareRows(), always: true, sorted: false }],
+  lead: (rows, run) => (run.key === "print:spares"
+    ? bandTick("the spares", rows.filter(r => r.spare.on).length, rows.length,
+        (all) => { for (const r of rows) r.spare.on = all; renderPrint(); })
+    : bandTick(run.section || "no section", rows.filter(ticked).length, rows.length,
+        (all) => { setTicked(rows.map(m => m.key), all); renderPrint(); })),
+  rowClass: (r) => (rowPrints(r) ? "" : "poff"),
+  rowDone: (tr, r) => { tr.dataset.row = rowKey(r); },
+  done: () => fitSkillParts(document.getElementById("p-who")),
+  /* One line of headings. The two parts of the box were labelled on a
+     second line under "Skills", which made the whole header twice as
+     tall for one column (his point, 2026-11-27). Now the column's name
+     stands over the first part, which is the paper's own, and "For
+     everyone" over the second, on the same line and in the same
+     proportions as the box. */
+  headDone: (head) => {
+    const last = head.lastElementChild;
+    const sort = last.querySelector("button.sort");
+    const split = pel("div", "pskillhead");
+    split.append(sort, pel("span", "nosort", "Everyone"));
+    last.appendChild(split);
+  },
+  after: (body, span) => {
+    const add = pel("tr", "paddrow");
+    const td = pel("td");
+    td.colSpan = span;
+    const b = pbutton("act", "", () => {
+      // Starts as a student who did not answer, on the next letter round.
+      const letters = runLetters();
+      draft.spares.push({ skills: [], exclude: [], on: true,
+                          version: letters[draft.spares.length % letters.length] });
+      renderPrint();
+    });
+    b.append(icon("plus"), "Add a spare");
+    td.appendChild(b);
+    add.appendChild(td);
+    body.appendChild(add);
+  },
+  redraw: () => renderPrint(),
+});
+
+function renderTable() {
+  printTable.render();
+}
+
+/* Individual never wraps (DESIGN 26.5): every row one height, and the
+   table scrolls sideways when the window is too narrow for it. The box
+   and its heading are split into the paper's own part and everyone's,
+   in the same proportions so the labels sit over their parts; each part
+   is given at least the width of the widest row's, as two variables on
+   the table, so the column is as wide as its longest line and no part
+   ever has to wrap or spill into the other. */
+function fitSkillParts(table) {
+  /* The chips' own widths and the gaps between them -- not the part's
+     `scrollWidth`, which is never less than the part's current width,
+     so the floor could only ever have grown. */
+  const chips = (part) => {
+    const kids = part ? [...part.children] : [];
+    if (!kids.length) return 0;
+    const gap = parseFloat(getComputedStyle(part).columnGap) || 0;
+    return Math.ceil(kids.reduce((sum, k) => sum + k.getBoundingClientRect().width, 0)
+                     + gap * (kids.length - 1));
+  };
+  let own = 0;
+  let all = 0;
+  for (const box of table.querySelectorAll(".pskills")) {
+    own = Math.max(own, chips(box.querySelector(".pskills-own")));
+    all = Math.max(all, chips(box.querySelector(".pskills-all")));
+  }
+  // The heading's two labels, which are sized to their words.
+  const head = table.querySelector(".pskillhead");
+  const word = (el) => (el ? Math.ceil(el.getBoundingClientRect().width) : 0);
+  if (head) {
+    own = Math.max(own, word(head.children[0]));
+    all = Math.max(all, word(head.children[1]));
+  }
+  table.style.setProperty("--pown", `${own}px`);
+  table.style.setProperty("--pall", `${all}px`);
+}
+
+// ---- the editor ---------------------------------------------------------
+
+/* One grid, styled like the panel's: this paper's own skills by where
+   they came from, Add for everyone solid. Changing the paper's own makes
+   it an override; clicking an everyone skill excludes it from this paper
+   only (DESIGN 23). */
+function openEditor(row, anchor) {
+  closePrintFloats();
+  editing = row;
+  const pop = document.getElementById("p-editor");
+  pop.textContent = "";
+  const parts = partsFor(row);
+  let own = parts.filter(p => p.kind !== "all" && p.kind !== "excl").map(p => p.slug);
+  let kind = parts.some(p => p.kind === "def") ? "def" : "own";
+  const original = [...own];
+  const exclude = new Set(row.spare ? row.spare.exclude
+                                    : (draft.exclude[row.key] || []));
+
+  const head = pel("div", "peditor-head");
+  head.append(pel("b", null, row.spare ? `Spare ${row.index + 1}` : row.display));
+  const close = pbutton("iconbtn tiny", "", closePrintFloats);
+  close.appendChild(icon("cross"));
+  close.setAttribute("aria-label", "Close");
+  head.append(pel("span", "spacer"), close);
+
+  const tiles = pel("div", "ptiles");
+  const paint = () => {
+    tiles.textContent = "";
+    for (const { slug, title } of printState.skills) {
+      const every = draft.append_for_everyone.includes(slug);
+      const mine = own.includes(slug);
+      let cls = "ptile";
+      if (mine) cls += kind === "def" ? " pdef" : " pown";
+      else if (every) cls += exclude.has(slug) ? " pexcl" : " pall";
+      const t = pbutton(cls, slug, () => {
+        if (every && !mine) {
+          if (exclude.has(slug)) exclude.delete(slug); else exclude.add(slug);
+        } else {
+          kind = "ovr";
+          own = mine ? own.filter(s => s !== slug) : [...own, slug];
+        }
+        paint();
       });
-    oreset.classList.toggle("off", !(draft.overrides[student.key] || []).length);
-    owrap.appendChild(oreset);
-    td.appendChild(owrap);
-    tr.appendChild(td);
-    body.appendChild(tr);
-  }
-  // Hidden by one rule covering the heading and the cells together: a
-  // rule that hid cells and left the heading once made every column after
-  // it read one place to the left.
-  document.getElementById("who").classList.toggle("hide-override",
-                                                  draft.mode === "same");
-  const movedCount = Object.keys(draft.versions).length;
-  const overrideCount = Object.keys(draft.overrides).length;
-  /* Two counts as two chips, not a sentence. "44 papers for 44
-     students" is grammar doing a label's job; 13.4's own answer for
-     facts that are peers is small grouped pills, and this is the case
-     it was written for. The moved-version count went to the Version
-     column's own reset, which is the thing it is about. */
-  const count = document.getElementById("who-count");
-  count.textContent = "";
-  if (!papers) {
-    count.textContent = "nothing to print yet";
-  } else {
-    for (const [n, word] of [[papers, "paper"], [getting, "student"]]) {
-      const chip = document.createElement("span");
-      chip.className = "chip";
-      chip.textContent = `${n} ${word}${n === 1 ? "" : "s"}`;
-      count.appendChild(chip);
+      t.title = title + (every && !mine
+        ? (exclude.has(slug) ? " (left off this paper; click to put back)"
+                             : " (for everyone; click to leave off this paper)")
+        : "");
+      t.setAttribute("aria-pressed", String(mine || (every && !exclude.has(slug))));
+      tiles.appendChild(t);
     }
-  }
-  renderStale();
-  // One reset per column, shown on the same condition as the row ones.
-  const vreset = document.getElementById("reset-versions");
-  vreset.title = movedCount
-    ? `${movedCount} student${movedCount === 1 ? " is" : "s are"} not on `
-      + `their seat's version. Put them all back.`
-    : "Put every student back on their seat's version.";
-  vreset.classList.toggle("off", !movedCount);
-  document.getElementById("reset-overrides").classList.toggle("off", !overrideCount);
+  };
+  paint();
+
+  const foot = pel("div", "peditor-foot");
+  const had = row.spare
+    ? row.spare.skills.length || row.spare.exclude.length
+    : overrideOf(row.key) !== null || (draft.exclude[row.key] || []).length;
+  const undo = pbutton("act", "Undo changes", () => {
+    if (row.spare) { row.spare.skills = []; row.spare.exclude = []; }
+    else { delete draft.overrides[row.key]; delete draft.exclude[row.key]; }
+    closePrintFloats();
+    renderPrint();
+  });
+  undo.hidden = !had;
+  const apply = pbutton("primary", "Apply", () => {
+    const same = own.length === original.length && own.every(s => original.includes(s));
+    if (row.spare) {
+      if (kind === "ovr" && !same) row.spare.skills = [...own];
+      row.spare.exclude = [...exclude];
+    } else {
+      if (kind === "ovr" && !same) draft.overrides[row.key] = [...own];
+      if (exclude.size) draft.exclude[row.key] = [...exclude];
+      else delete draft.exclude[row.key];
+    }
+    closePrintFloats();
+    renderPrint();
+  });
+  foot.append(undo, pel("span", "spacer"), apply);
+  pop.append(head, tiles, foot);
+  pop.hidden = false;
+  placeFloat(pop, anchor.getBoundingClientRect());
 }
 
-function renderPullState() {
-  /* The card is always on the tab. It used to hide itself when the course
-     had no form and when the mode was "same", and with Responses gone from
-     the nav that left no trace of the feature anywhere -- on the course
-     the instructor actually had open, both were true. */
-  const why = document.getElementById("pull-why");
-  const connected = Boolean(printState.hasForm);
-  for (const id of ["pull-run", "pull-dry"])
-    document.getElementById(id).disabled = !connected;
+function placeFloat(node, rect, above) {
+  const left = Math.min(window.innerWidth - node.offsetWidth - 12,
+                        Math.max(12, rect.left));
+  node.style.left = left + "px";
+  const fitsBelow = rect.bottom + 6 + node.offsetHeight < window.innerHeight - 70;
+  node.style.top = (above || !fitsBelow
+    ? Math.max(12, rect.top - node.offsetHeight - 8) : rect.bottom + 6) + "px";
+}
 
-  if (!connected) {
-    why.textContent = "";
-    why.append(document.createTextNode(
-      "This course has no Google Form connected, so there is nothing to "
-      + "pull yet. "));
-    // Was two CLI commands, which is the thing this app exists to stop
-    // anyone having to know.
-    const go = document.createElement("button");
-    go.className = "act";
-    go.textContent = "Connect one in Setup";
-    go.onclick = () => show("setup");
-    why.appendChild(go);
-    why.hidden = false;
+function closePrintFloats() {
+  for (const id of ["p-menu", "p-blockers", "p-editor"]) {
+    document.getElementById(id).hidden = true;
+  }
+  document.getElementById("p-menu").dataset.from = "";
+  editing = null;
+}
+
+/* The button that opened a float closes it again (his report,
+   2026-11-27: pressing Build or the chevron a second time left it
+   open). Those buttons stop their own click, so the page's
+   click-elsewhere rule never sees it -- each has to ask this first. */
+function closedOwnFloat(floatId, button) {
+  const node = document.getElementById(floatId);
+  const mine = floatId !== "p-menu" || node.dataset.from === button.id;
+  if (node.hidden || !mine) return false;
+  closePrintFloats();
+  return true;
+}
+
+function openPrintMenu(anchor, items, above) {
+  closePrintFloats();
+  const menu = document.getElementById("p-menu");
+  menu.textContent = "";
+  menu.dataset.from = anchor.id;
+  for (const item of items) {
+    if (item.head) { menu.appendChild(pel("div", "pmenu-head", item.head)); continue; }
+    if (item.empty) { menu.appendChild(pel("div", "pmenu-empty", item.empty)); continue; }
+    const b = pbutton("", "", () => { closePrintFloats(); item.go(); });
+    b.setAttribute("role", "menuitem");
+    if (item.icon) b.appendChild(icon(item.icon));
+    b.append(pel("span", "pmenu-text", item.text));
+    if (item.note) b.appendChild(pel("small", null, item.note));
+    menu.appendChild(b);
+  }
+  menu.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = Math.max(12, r.right - menu.offsetWidth) + "px";
+  menu.style.top = (above ? r.top - menu.offsetHeight - 8 : r.bottom + 6) + "px";
+}
+
+// ---- the card over the table --------------------------------------------
+
+function renderResult() {
+  const box = document.getElementById("p-result");
+  box.textContent = "";
+  box.hidden = !printResult;
+  if (!printResult) return;
+  box.className = "presult " + printResult.kind;
+  const top = pel("div", "presult-top");
+  const dismiss = pbutton("iconbtn tiny", "", () => { printResult = null; renderResult(); });
+  dismiss.appendChild(icon("cross"));
+  dismiss.setAttribute("aria-label", "Dismiss");
+  const lines = pel("div", "presult-lines");
+  const warn = (text) => lines.appendChild(pel("p", "warnline", text));
+  const muted = (text) => lines.appendChild(pel("p", "muted", text));
+
+  if (printResult.kind === "busy") {
+    top.append(pel("span", "pspin"), pel("b", null, printResult.text));
+    box.appendChild(top);
     return;
   }
-  // Worth saying, not worth hiding over: a pull writes choices into the
-  // roster, which outlives this run, so it is still the right thing to do
-  // on a day the whole class sits the same paper.
-  why.hidden = draft.mode !== "same";
-  why.textContent = "This run prints one list for everyone, so these "
-    + "choices will not change today's papers. They are kept on the roster "
-    + "for the next run that uses them.";
-}
-
-function renderPull(data) {
-  /* What the pull found, and every reason a student might not get the
-     paper they asked for. The per-student choices are deliberately not
-     repeated here -- the table below is the view of those, which is why
-     this is a card and not a tab. */
-  const box = document.getElementById("pull-out");
-  box.textContent = "";
-  if (!data) return;
-  const line = (text, cls) => {
-    const p = document.createElement("p");
-    p.className = cls || "";
-    p.textContent = text;
-    box.appendChild(p);
-  };
-
-  const when = data.spokenDate || data.date || "this assessment";
-  line(`${data.total} response(s) on the form; `
-       + `${data.answered} are for ${data.assessment || "this assessment"} `
-       + `on ${when}, and are in the table below.`);
-  if (!data.knownFromBank)
-    line("This course names no bank, so only the open skills were "
-         + "recognised.", "muted");
-  if (data.silent.length)
-    line(`${data.silent.length} did not answer; they get whatever `
-         + `"Default when nobody chose" says.`, "muted");
-
-  if (data.unknownEmails.length) {
-    line(`${data.unknownEmails.length} response(s) came from an address `
-         + `nobody on the roster has:`, "warnline");
-    for (const address of data.unknownEmails) line("    " + address, "muted");
-    line("Add the address to that student on the Roster tab, or check for "
-         + "a typo.", "muted");
-  }
-  if (data.unrecognised.length) {
-    line(`${data.unrecognised.length} answer(s) name a skill the bank `
-         + `does not have:`, "warnline");
-    for (const r of data.unrecognised)
-      line(`    ${r.email}: ${r.option.slice(0, 60)}`, "muted");
-  }
-  for (const [n, text] of [
-    [data.unconfirmed, "confirmed no date, so they belong to no assessment"],
-    [data.outOfScope, "are for another day"],
-    [data.superseded, "were superseded by a later answer from the same student"],
-  ]) if (n) line(`${n} response(s) ${text}`, "muted");
-
-  if (data.written) {
-    line("The roster was updated.", "muted");
-  } else if (data.trouble) {
-    line("Nothing was written, because some responses could not be placed.",
-         "warnline");
-    const again = document.createElement("button");
-    again.textContent = "Write the rest anyway";
-    again.title = "Save the responses that did match, and leave the rest.";
-    again.onclick = () => runPull({ write: true, force: true });
-    box.appendChild(again);
-  } else {
-    line("Nothing was written -- this was a check.", "muted");
-  }
-}
-
-async function runPull(body) {
-  const buttons = ["pull-run", "pull-dry"].map(id => document.getElementById(id));
-  for (const b of buttons) b.disabled = true;
-  try {
-    const out = await api("/api/print/pull", body);
-    // A pull rewrites the roster, and the table below is showing it. The
-    // draft is left alone: this changed what students chose, not what the
-    // instructor has been assembling.
-    printState.students = out.print.students;
-    printState.hasForm = out.print.hasForm;
-    renderPullState();
-    renderPull(out.pull);
-    renderVariants();
-    renderWho();
-    toast(out.pull.written ? "Pulled" : "Checked — nothing written");
-  } catch (err) {
-    renderPull(null);
-    toast(err.message, true);
-  } finally {
-    for (const b of buttons) b.disabled = false;
-  }
-}
-
-function renderPrintFields() {
-  const f = {
-    title: document.getElementById("p-title"),
-    date: document.getElementById("p-date"),
-    keys: document.getElementById("p-keys"),
-    key_copies: document.getElementById("p-key-copies"),
-    names: document.getElementById("p-names"),
-    ids: document.getElementById("p-ids"),
-    codes: document.getElementById("p-codes"),
-  };
-  f.title.value = draft.title || "";
-  f.date.value = draft.date || "";
-  f.keys.checked = Boolean(draft.keys);
-  f.key_copies.value = draft.key_copies || 1;
-  f.names.checked = Boolean(draft.names);
-  // `!== false` rather than Boolean(): a draft written before these
-  // existed has neither key, and both marks were on in every run it
-  // describes. Reading absent as off would silently drop them.
-  f.ids.checked = draft.ids !== false;
-  f.codes.checked = draft.codes !== false;
-  document.getElementById("p-keycopies-wrap").hidden = !draft.keys;
-  for (const [key, input] of Object.entries(f)) {
-    input.oninput = input.onchange = () => {
-      draft[key] = input.type === "checkbox" ? input.checked
-                 : input.type === "number" ? Number(input.value || 1)
-                 : input.value;
-      document.getElementById("p-keycopies-wrap").hidden = !draft.keys;
-      refreshPrintDirty();
-    };
-  }
-}
-
-function renderBuild(out) {
-  const box = document.getElementById("build-out");
-  box.textContent = "";
-  const line = (text, cls) => {
-    const p = document.createElement("p");
-    p.className = cls || "";
-    p.textContent = text;
-    box.appendChild(p);
-  };
-  line(`${out.students} students, ${out.skills.length} skill(s): `
-       + out.skills.join(", "));
-  line(`${out.versions} distinct papers, ${out.keys} key page(s)`
-       + (out.extras ? `, ${out.extras} spare(s)` : ""));
-  // Not a prediction: a build draws again unless given this number, which
-  // is why it is carried across rather than shown and forgotten.
-  line(out.preview
-    ? `seed ${out.seed} — the build below will reuse it, so what you see is `
-      + `what you get`
-    : `seed ${out.seed} — pass it to --seed to reproduce this run`, "muted");
-
-  const table = document.createElement("table");
-  table.className = "seeds";
-  for (const s of out.seeds) {
-    const tr = document.createElement("tr");
-    for (const v of [s.version, s.slug, "v" + s.seed]) {
-      const td = document.createElement("td");
-      td.textContent = v;
-      tr.appendChild(td);
-    }
-    table.appendChild(tr);
-  }
-  box.appendChild(table);
-
-  if (out.headerGaps && out.headerGaps.length) {
-    line(`This course has no ${out.headerGaps.join(" and no ")}, so the top `
-         + `right corner of every page prints blank. Set them in Setup.`,
-         "warnline");
-  }
-  for (const c of out.collisions) line(c, "warnline");
-  if (out.unmatchedOverrides && out.unmatchedOverrides.length)
-    line("override(s) for " + out.unmatchedOverrides.join(", ")
-         + " matched nobody in the roster, so nothing changed for them",
-         "warnline");
-  if (out.anonymous)
-    line("Names and the ID field are both off, so nothing on these papers "
-         + "says who sat them. Scans will read the code and find the skill, "
-         + "and have no way to attribute the paper to anybody.", "warnline");
-  if (out.unseated.length)
-    line("not in the seating chart, printed last: " + out.unseated.join(", "),
-         "warnline");
-  for (const [slug, fields] of Object.entries(out.missingFields))
-    line(`note: ${slug}'s template asked for ${fields.join(", ")}, which its `
-         + `generator does not set.`, "muted");
-
-  if (out.preview) {
-    line("Nothing was written.", "muted");
-  } else {
-    line("PDF: " + out.pdf);
-    if (out.recorded) line(`${out.recorded} paper(s) recorded`, "muted");
-    if (out.recordError) line("could not write the print record: "
-                              + out.recordError, "warnline");
-    const reveal = document.getElementById("p-reveal");
-    reveal.hidden = false;
-    reveal.onclick = async () => {
-      try { await api("/api/print/reveal", { path: out.out }); }
-      catch (err) { toast(err.message, true); }
-    };
-  }
-}
-
-let lastSeed = null;
-let rosterNews = null;
-const ADD_VERSION = "\u0000add";
-
-async function runPrint(which) {
-  if (printDirty()) {
-    toast("Save first — the build reads the file, not the screen.", true);
+  if (printResult.kind === "failed") {
+    top.append(pel("b", null, printResult.title), pel("span", "spacer"), dismiss);
+    for (const line of printResult.text.split("\n")) if (line.trim()) warn(line.trim());
+    box.append(top, lines);
     return;
   }
-  const btn = document.getElementById(which === "build" ? "p-build" : "p-preview");
-  const was = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = which === "build" ? "Building…" : "Drawing…";
-  try {
-    // A build reuses the previewed seed, so the papers are the ones just
-    // shown. Without that they are drawn independently and the preview
-    // proved nothing about what shipped.
-    const body = which === "build" && lastSeed !== null ? { seed: lastSeed } : {};
-    const out = await api("/api/print/" + which, body);
-    lastSeed = out.seed;
-    renderBuild(out);
-    toast(which === "build" ? "Built" : "Drawn — nothing written");
-  } catch (err) {
-    toast(err.message, true);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = was;
+  if (printResult.kind === "built") {
+    const out = printResult.out;
+    const big = pel("b", "pbig");
+    big.append(icon("tick"), out.preview ? "Drawn, nothing written" : "Built");
+    const detail = pel("span", "pdetail",
+      `${plural(out.students, "student", "students")}, `
+      + `${plural(out.versions, "distinct paper", "distinct papers")}, `
+      + `${plural(out.keys, "key page", "key pages")}`
+      + (out.extras ? `, ${plural(out.extras, "spare", "spares")}` : ""));
+    top.append(big, detail, pel("span", "spacer"));
+    if (!out.preview) {
+      const pdf = pbutton("pbtn", "", () => reveal(out.pdf));
+      pdf.append(icon("pdf"), "Open PDF");
+      const folder = pbutton("pbtn", "", () => reveal(out.out));
+      folder.append(icon("folder"), "Folder");
+      top.append(pdf, folder);
+    }
+    top.appendChild(dismiss);
+    if (out.headerGaps && out.headerGaps.length) {
+      warn(`This course has no ${out.headerGaps.join(" and no ")}, so the top `
+           + `right corner of every page prints blank. Set them in Setup.`);
+    }
+    for (const c of out.collisions) warn(c);
+    if (out.unmatchedOverrides && out.unmatchedOverrides.length) {
+      warn("Changes by hand for " + out.unmatchedOverrides.join(", ")
+           + " matched nobody in the roster, so nothing changed for them.");
+    }
+    if (out.anonymous) {
+      warn("Names and the ID field are both off, so nothing on these papers "
+           + "says who sat them. Scans will read the code and find the skill, "
+           + "and have no way to attribute the paper to anybody.");
+    }
+    if (out.unseated.length) {
+      warn("Not in the seating chart, printed last: " + out.unseated.join(", "));
+    }
+    if (out.recordError) warn("Could not write the print record: " + out.recordError);
+    for (const [slug, fields] of Object.entries(out.missingFields)) {
+      muted(`${slug}'s template asks for ${fields.join(", ")}, which its `
+            + `generator does not set.`);
+    }
+    muted(`Seed ${out.seed}: pass it to --seed to draw these papers again.`);
+    box.append(top, lines);
+    return;
+  }
+  if (printResult.kind === "pull") {
+    const p = printResult.pull;
+    const big = pel("b", "pbig");
+    big.append(icon("pull"), "Pulled");
+    top.append(big, pel("span", "pdetail",
+      `${plural(p.total, "response", "responses")} on the form`),
+      pel("span", "spacer"), dismiss);
+    for (const address of p.unknownEmails) {
+      warn(`${address} answered, and nobody on the roster has that address.`);
+    }
+    for (const u of p.unrecognised) {
+      warn(`${u.email} chose "${u.option.slice(0, 60)}", which is not a skill `
+           + `in the bank.`);
+    }
+    if (p.unconfirmed) {
+      muted(`${plural(p.unconfirmed, "response", "responses")} confirmed no date, `
+            + `so ${p.unconfirmed === 1 ? "it belongs" : "they belong"} to no assessment.`);
+    }
+    box.append(top, lines);
   }
 }
+
+async function reveal(path) {
+  try { await api("/api/print/reveal", { path }); }
+  catch (err) { toast(err.message, true); }
+}
+
+// ---- the bar ------------------------------------------------------------
+
+/* Each count carries both faces, words and a glyph, and CSS shows one.
+   The words are the default; the glyphs are for a bar too narrow to
+   hold the words on one line (his ask, 2026-11-27: avoid wrapping). The
+   word stays the item's accessible name and its hover either way. */
+function renderTally() {
+  const t = tallies();
+  const box = document.getElementById("p-tally");
+  box.textContent = "";
+  for (const [n, one, many, glyph] of [[t.students, "student", "students", "person"],
+                                       [t.papers, "paper", "papers", "page"],
+                                       [t.keys, "key", "keys", "key"],
+                                       [t.spares, "spare", "spares", "spare"]]) {
+    const said = `${n} ${n === 1 ? one : many}`;
+    const span = pel("span", "pcount-item");
+    span.title = said;
+    span.setAttribute("aria-label", said);
+    const mark = icon(glyph);
+    mark.classList.add("pcount-glyph");
+    const word = pel("span", "pcount-word", " " + (n === 1 ? one : many));
+    span.append(mark, pel("b", null, String(n)), word);
+    box.appendChild(span);
+  }
+  fitTally();
+}
+
+/* Words if they fit on one line, glyphs if not. Always decided from the
+   words' own layout: the class comes off, the items are measured, and
+   it goes back on only if they wrapped. Deciding from the glyphs' layout
+   would flap -- glyphs fit, so words, which do not, so glyphs. */
+function fitTally() {
+  const box = document.getElementById("p-tally");
+  if (!box.isConnected || box.offsetParent === null) return;
+  box.classList.remove("pcompact");
+  const items = [...box.children];
+  const wrapped = items.some(i => i.offsetTop !== items[0].offsetTop);
+  box.classList.toggle("pcompact", wrapped);
+}
+
+function renderBuildButton() {
+  const list = blockers();
+  const b = document.getElementById("p-build");
+  b.textContent = "";
+  b.append(icon("pdf"), "Build PDF");
+  b.classList.toggle("pblocked", list.length > 0);
+  document.getElementById("p-buildmore").classList.toggle("pblocked", list.length > 0);
+  if (list.length) {
+    const badge = pel("span", "pbadge", String(list.length));
+    b.appendChild(badge);
+  }
+  b.title = list.length ? list.map(x => x.text).join("\n") : "Saves, then builds";
+  document.getElementById("p-build-why").textContent =
+    list.length ? "Not yet: " + list.map(x => x.text).join("; ") : "";
+}
+
+function renderPrint() {
+  if (!printState) return;
+  renderPrintHead();
+  renderPanel();
+  renderTable();
+  renderResult();
+  renderTally();
+  renderBuildButton();
+  refreshPrintDirty();
+  // Again, now that Discard is shown or not: it takes room from the counts.
+  fitTally();
+}
+
+function showBlockers(list) {
+  closePrintFloats();
+  const box = document.getElementById("p-blockers");
+  box.textContent = "";
+  box.appendChild(pel("div", "pmenu-head",
+                      list.length === 1 ? "One thing first" : `${list.length} things first`));
+  for (const item of list) {
+    const b = pbutton("", "", () => { closePrintFloats(); item.go(); });
+    b.append(icon("warn"), item.text);
+    box.appendChild(b);
+  }
+  box.hidden = false;
+  const r = document.getElementById("p-build").getBoundingClientRect();
+  box.style.left = Math.max(12, r.right + 34 - box.offsetWidth) + "px";
+  box.style.top = (r.top - box.offsetHeight - 10) + "px";
+}
+
+async function buildPrint() {
+  const list = blockers();
+  if (list.length) { showBlockers(list); return; }
+  const build = document.getElementById("p-build");
+  const more = document.getElementById("p-buildmore");
+  build.disabled = more.disabled = true;
+  printResult = { kind: "busy", text: "Building" };
+  renderResult();
+  try {
+    // One request: the server saves the draft, checked as any save is,
+    // then builds what it saved (DESIGN 23).
+    const out = await api("/api/print/build", { draft });
+    printResult = { kind: "built", out };
+    await loadPrint();
+  } catch (err) {
+    printResult = { kind: "failed", title: "Not built", text: err.message };
+    renderResult();
+  } finally {
+    build.disabled = more.disabled = false;
+  }
+}
+
+/* Save as draft: the working draft saved, and a copy filed under its
+   title (DESIGN 23). Asks before replacing a draft of the same title. */
+async function saveAsDraft() {
+  const name = (draft.title || "").trim() || "Untitled";
+  let replace = false;
+  try {
+    const listed = await api("/api/print/drafts", {});
+    if (listed.drafts.some(d => d.name === name)) {
+      replace = await ask({
+        title: `Replace the draft "${name}"?`,
+        body: ["A draft with this title is already saved. Saving replaces "
+               + "it with what is on screen."],
+        yes: "Replace it",
+      });
+      if (!replace) return;
+    }
+    const out = await api("/api/print/draft/save", { name, replace, draft });
+    printState = out.print;
+    draft = clone(printState.draft);
+    renderPrint();
+    toast(`Saved "${name}" as a draft`);
+  } catch (err) { toast(err.message, true); }
+}
+
+async function confirmReplacingPrint() {
+  if (!printDirty()) return true;
+  return ask({
+    title: "Replace the print job you are building?",
+    body: ["The Print job tab has unsaved changes, and these settings would "
+           + "overwrite them."],
+    yes: "Replace it",
+  });
+}
+
+/* A draft opens whole; a run brings its settings and keeps this run's
+   title and date, which are what made it that run. Either is an unsaved
+   change Discard can undo. */
+async function openIntoPrint(path, body, keepTitleAndDate, said) {
+  if (!(await confirmReplacingPrint())) return;
+  let out;
+  try { out = await api(path, body); }
+  catch (err) { toast(err.message, true); return; }
+  // `draft` is null until the tab has been opened once, and Prior
+  // assessments can be the first tab of a session.
+  if (!printState) await loadPrint();
+  if (!printState) return;
+  const keep = { title: draft.title, date: draft.date };
+  draft = keepTitleAndDate ? { ...out.draft, ...keep } : out.draft;
+  show("print");
+  renderPrint();
+  toast(`${said}. Nothing is saved yet; Discard puts the last saved job back.`);
+}
+
+async function openMenu() {
+  let listed;
+  try { listed = await api("/api/print/drafts", {}); }
+  catch (err) { toast(err.message, true); return; }
+  const items = [{ head: "Drafts" }];
+  if (!listed.drafts.length) items.push({ empty: "None saved yet" });
+  for (const d of listed.drafts) {
+    items.push({ icon: "draft", text: d.name, note: shortSpoken(d.saved.slice(0, 10)),
+                 go: () => openIntoPrint("/api/print/draft/open", { name: d.name },
+                                         false, `Opened "${d.name}"`) });
+  }
+  items.push({ head: "Prior assessments" });
+  if (!listed.runs.length) items.push({ empty: "None built yet" });
+  for (const r of listed.runs.slice(0, RECENT_RUNS)) {
+    items.push({ icon: "record", text: r.title, note: shortSpoken(r.date) || r.date,
+                 go: () => openIntoPrint("/api/run/reuse", { id: r.id }, true,
+                                         `Settings from ${r.title}, ${shortSpoken(r.date)}`) });
+  }
+  openPrintMenu(document.getElementById("p-open"), items, false);
+}
+
+async function pullResponses() {
+  const b = document.getElementById("p-pull");
+  b.disabled = true;
+  try {
+    const out = await api("/api/print/pull", { write: true });
+    printState = out.print;
+    printResult = { kind: "pull", pull: out.pull };
+    renderPrint();
+  } catch (err) {
+    printResult = { kind: "failed", title: "Not pulled", text: err.message };
+    renderResult();
+  } finally { b.disabled = false; }
+}
+
+function resetPrint() {
+  /* An ordinary edit, not a second way to write the file: Discard still
+     puts it back. A new run imports the newest answers, as the dropdown
+     defaults to them (DESIGN 23). */
+  draft = clone(printState.defaults);
+  draft.import_from = printState.importDates.length ? printState.importDates[0].date : "";
+  printResult = null;
+  renderPrint();
+  toast("Emptied. Discard puts it back.");
+}
+
+function revertPrint() {
+  draft = clone(printState.draft);
+  renderPrint();
+  toast("Discarded");
+}
+
+// ---- loading ------------------------------------------------------------
 
 function peopleByKey(students) {
   const out = {};
@@ -7113,6 +7792,40 @@ function rosterChanges(before, after) {
   return news;
 }
 
+function renderNotices() {
+  const blocked = document.getElementById("print-blocked");
+  const why = !printState.hasRoster
+    ? "This course has no roster yet, so there is nobody to print for."
+    : !printState.hasBank
+    ? "This course names no bank, so there are no skills to print."
+    : "";
+  blocked.textContent = why;
+  blocked.hidden = !why;
+
+  const news = document.getElementById("print-news");
+  const n = rosterNews;
+  if (!n || !n.total) {
+    news.hidden = true;
+  } else {
+    const bits = [];
+    if (n.names) bits.push(plural(n.names, "name", "names"));
+    if (n.sections) bits.push(plural(n.sections, "section", "sections"));
+    if (n.added) bits.push(plural(n.added, "student added", "students added"));
+    if (n.removed) bits.push(`${n.removed} no longer listed`);
+    news.textContent = "From Roster since this tab last opened: "
+                     + bits.join(", ") + ". Already shown below.";
+    news.hidden = false;
+  }
+
+  const seat = document.getElementById("print-seating");
+  seat.textContent = printState.seatingNote
+    ? `The seating chart could not be read, so the table is in roster order `
+      + `and the papers will not be: ${printState.seatingNote}` : "";
+  seat.hidden = !printState.seatingNote;
+
+  renderFormBar("print-conn-bar", printState.form);
+}
+
 async function loadPrint() {
   const before = printState ? printState.students : null;
   // Unsaved work survives a reload: `printDirty` compares the local draft
@@ -7124,99 +7837,130 @@ async function loadPrint() {
     next = await api("/api/print");
   } catch (err) { toast(err.message, true); return; }
   printState = next;
-  if (!keepDraft) draft = JSON.parse(JSON.stringify(printState.draft));
+  if (!keepDraft) draft = clone(printState.draft);
   rosterNews = before ? rosterChanges(before, printState.students) : null;
-
-  const blocked = document.getElementById("print-blocked");
-  const why = !printState.hasRoster
-    ? "This course has no roster yet, so there is nobody to print for."
-    : !printState.hasBank
-    ? "This course names no bank, so there are no skills to print."
-    : "";
-  blocked.textContent = why;
-  blocked.hidden = !why;
-  document.getElementById("p-preview").disabled = Boolean(why);
-  document.getElementById("p-build").disabled = Boolean(why);
-
-  renderFormBar("print-conn-bar", printState.form);
-  renderPrintFields();
-  renderModes();
-  renderPullState();
-  renderPull(null);
-  renderVariants();
-  renderExtras();
-  renderWho();
-  renderRosterNews();
-  refreshPrintDirty();
+  renderNotices();
+  renderPrint();
 }
 
-function renderRosterNews() {
-  const el = document.getElementById("print-news");
-  const n = rosterNews;
-  if (!n || !n.total) { el.hidden = true; return; }
-  const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-  const bits = [];
-  if (n.names) bits.push(plural(n.names, "name", "names"));
-  if (n.sections) bits.push(plural(n.sections, "section", "sections"));
-  if (n.added) bits.push(plural(n.added, "student added", "students added"));
-  if (n.removed) bits.push(plural(n.removed, "no longer listed",
-                                  "no longer listed"));
-  el.textContent = "From Roster since this tab last opened: "
-                 + bits.join(", ") + ". Already shown below.";
-  el.hidden = false;
+function wirePrint() {
+  const title = document.getElementById("p-title");
+  title.oninput = () => { draft.title = title.value; renderTally(); refreshPrintDirty(); };
+  title.onchange = () => renderPrint();
+  const date = document.getElementById("p-date");
+  date.onchange = () => { draft.date = date.value; renderPrint(); };
+  document.getElementById("p-date-glyph").appendChild(icon("calendar"));
+  // The browser's own picker, opened on purpose. It appears where the
+  // input is, and the input lies under the button, so it opens there.
+  document.getElementById("p-date-btn").onclick = () => {
+    try { date.showPicker(); }
+    catch (err) { toast(`This browser would not open its date picker: ${err.message}`, true); }
+  };
+
+  document.getElementById("p-from").onchange = (e) => {
+    draft.import_from = e.target.value;
+    renderPrint();
+  };
+  selectArrow(document.getElementById("p-from"));
+  const pull = document.getElementById("p-pull");
+  pull.appendChild(icon("pull"));
+  pull.onclick = pullResponses;
+
+  document.getElementById("p-ver-down").appendChild(icon("minus"));
+  document.getElementById("p-ver-up").appendChild(icon("plus"));
+  document.getElementById("p-ver-down").onclick = () => setVersionCount(versionCount() - 1);
+  document.getElementById("p-ver-up").onclick = () => setVersionCount(versionCount() + 1);
+  const count = document.getElementById("p-ver-count");
+  count.onchange = () => {
+    const n = parseInt(count.value, 10);
+    if (n >= 1) setVersionCount(n); else renderVersions();
+  };
+
+  for (const [id, glyph] of [["p-names", "person"], ["p-ids", "idcard"],
+                             ["p-codes", "code"]]) {
+    const b = document.getElementById(id);
+    b.prepend(icon(glyph));
+    b.onclick = () => {
+      draft[b.dataset.field] = draft[b.dataset.field] === false;
+      renderPrint();
+    };
+  }
+  const copies = document.getElementById("p-key-copies");
+  copies.onchange = () => {
+    const n = parseInt(copies.value, 10);
+    if (n >= 1) {
+      draft.keys = true;
+      draft.key_copies = Math.min(n, 99);
+    }
+    renderPrint();
+  };
+
+  const open = document.getElementById("p-open");
+  open.prepend(icon("folder"));
+  open.onclick = (e) => {
+    e.stopPropagation();
+    if (!closedOwnFloat("p-menu", open)) openMenu();
+  };
+  const reset = document.getElementById("print-reset");
+  reset.appendChild(icon("reset"));
+  reset.onclick = resetPrint;
+  document.getElementById("print-revert").onclick = revertPrint;
+  const build = document.getElementById("p-build");
+  build.onclick = (e) => {
+    e.stopPropagation();
+    if (!closedOwnFloat("p-blockers", build)) buildPrint();
+  };
+  const more = document.getElementById("p-buildmore");
+  more.appendChild(icon("chev"));
+  more.onclick = (e) => {
+    e.stopPropagation();
+    if (closedOwnFloat("p-menu", more)) return;
+    openPrintMenu(more, [{ icon: "draft", text: "Save as draft", go: saveAsDraft }], true);
+  };
+
+  const sideShut = document.getElementById("p-side-shut");
+  const sideOpen = document.getElementById("p-side-open");
+  dockButton(sideShut, false);
+  dockButton(sideOpen, true);
+  let shut = false;
+  try { shut = localStorage.getItem("printSideShut") === "1"; } catch { /* fine */ }
+  showPrintSide(!shut, false);
+  sideShut.onclick = () => showPrintSide(false, true);
+  sideOpen.onclick = () => showPrintSide(true, true);
+
+  window.addEventListener("resize", () => {
+    if (!document.getElementById("view-print").hidden) fitTally();
+  });
+
+  // A click anywhere else closes whatever is floating; the controls that
+  // open one stop their own click first.
+  //
+  // **By the event's path, not `contains(e.target)`.** A tile in the
+  // editor repaints the grid when clicked, which takes the clicked button
+  // out of the page before this listener runs -- so `contains` said the
+  // click came from outside, and the editor closed after its first click
+  // (found operating it, 2026-11-27; very likely the prototype's "popover
+  // does not open" too). The path is fixed when the event fires.
+  document.addEventListener("click", (e) => {
+    const path = e.composedPath();
+    for (const id of ["p-menu", "p-blockers", "p-editor"]) {
+      const node = document.getElementById(id);
+      if (!node.hidden && !path.includes(node)) closePrintFloats();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.getElementById("view-print").hidden === false) {
+      closePrintFloats();
+    }
+  });
 }
-
-async function savePrint() {
-  try {
-    printState = await api("/api/print/save",
-      { draft: { ...draft, versionsAvailable: printState.versionsAvailable } });
-    draft = JSON.parse(JSON.stringify(printState.draft));
-    renderPrintFields();
-    renderModes();
-    renderVariants();
-    renderExtras();
-    renderWho();
-    // Saved, so there is nothing left to explain about the other tab.
-    rosterNews = null;
-    renderRosterNews();
-    refreshPrintDirty();
-    // The draw depends on the file, so a save invalidates a previewed seed.
-    lastSeed = null;
-    toast("Saved");
-  } catch (err) { toast(err.message, true); }
-}
-
-function resetPrint() {
-  /* An ordinary edit, not a second way to write the file: it fills the
-     local draft with the server's defaults and leaves saving to Save, so
-     Discard still undoes it. */
-  draft = JSON.parse(JSON.stringify(printState.defaults));
-  renderPrintFields();
-  renderModes();
-  renderVariants();
-  renderExtras();
-  renderWho();
-  refreshPrintDirty();
-  toast("Reset — Save to keep it, Discard to put it back.");
-}
-
-function revertPrint() {
-  draft = JSON.parse(JSON.stringify(printState.draft));
-  renderPrintFields();
-  renderModes();
-  renderVariants();
-  renderExtras();
-  renderWho();
-  refreshPrintDirty();
-  toast("Discarded");
-}
-
-
 
 // ----------------------------------------------------------------- boot --
 
 async function boot() {
   buildNav();
+  // The one dropdown (DESIGN 26.7): this one is in the page from the start.
+  selectArrow(document.getElementById("a-limit"));
   document.getElementById("save").onclick = save;
   document.getElementById("revert").onclick = revert;
   document.getElementById("skills-save").onclick = saveSkills;
@@ -7230,8 +7974,15 @@ async function boot() {
   document.getElementById("sheet-close").onclick = () =>
     document.getElementById("sheet").close();
   const shutCell = document.getElementById("cell-close");
-  shutCell.appendChild(icon("forward"));
-  shutCell.onclick = closeCell;
+  dockButton(shutCell, false);
+  // Wrapped: `onclick = closeCell` would hand it the click as `now`.
+  shutCell.onclick = () => closeCell();
+  const openCellBtn = document.getElementById("cell-open");
+  dockButton(openCellBtn, true);
+  openCellBtn.onclick = () => {
+    if (lastCell) openCell(...lastCell);
+    else toast("Click a cell in the grid and it opens here.");
+  };
   const cellPrev = document.getElementById("cell-prev");
   cellPrev.appendChild(icon("back"));
   cellPrev.onclick = () => stepCell(-1);
@@ -7248,11 +7999,7 @@ async function boot() {
     if (document.getElementById("sheet").open) return;
     closeCell();
   });
-  document.getElementById("print-save").onclick = savePrint;
-  document.getElementById("print-revert").onclick = revertPrint;
-  const preset = document.getElementById("print-reset");
-  preset.appendChild(icon("reset"));
-  preset.onclick = resetPrint;
+  wirePrint();
   document.getElementById("setup-signin").onclick = signInToGoogle;
   document.getElementById("course-save").onclick = saveSetup;
   document.getElementById("course-revert").onclick = revertSetup;
@@ -7296,28 +8043,6 @@ async function boot() {
     document.getElementById("setup-attach").disabled = true;
     document.getElementById("setup-inspected").textContent = "";
   };
-  document.getElementById("pull-run").onclick =
-    () => runPull({ write: true });
-  document.getElementById("pull-dry").onclick =
-    () => runPull({ write: false });
-  document.getElementById("reset-versions").onclick = () => {
-    draft.versions = {};
-    for (const s of printState.students) s.version = "";
-    renderWho();
-    refreshPrintDirty();
-  };
-  document.getElementById("reset-overrides").onclick = () => {
-    draft.overrides = {};
-    renderVariants();
-    renderWho();
-    refreshPrintDirty();
-  };
-  document.getElementById("p-preview").onclick = () => runPrint("preview");
-  document.getElementById("p-build").onclick = () => runPrint("build");
-  document.getElementById("extras-add").onclick = () => {
-    draft.extras.push({ skill: printState.skills[0].slug, copies: 1 });
-    renderExtras(); renderVariants(); refreshPrintDirty();
-  };
 
   // The table resizes with the window, and `sizeColumns` only runs on a
   // render. Without this, widening the window left the old widths and
@@ -7353,7 +8078,11 @@ async function boot() {
     text.hidden = open;
   });
 
-  window.onbeforeunload = (e) => { if (edits.size) e.preventDefault(); };
+  // A print job is kept only by Build or Save as draft (DESIGN 23), so
+  // leaving with one unsaved asks first, as the Roster's edits do.
+  window.onbeforeunload = (e) => {
+    if (edits.size || printDirty()) e.preventDefault();
+  };
 
   // Back and forward change the hash without reloading, so without this
   // they appear to do nothing at all -- the URL moves and the page does
@@ -7489,19 +8218,22 @@ function gbDrawRead() {
       box.appendChild(warn);
     }
 
+    // A `makeTable` like every other (DESIGN 26.2).
     const table = document.createElement("table");
-    table.className = "matched lmsmatch";
-    const rows = document.createElement("tbody");
-    for (const [slug, found] of matched) {
-      const tr = document.createElement("tr");
-      for (const text of [slug, found.column, found.header, found.how]) {
-        const td = document.createElement("td");
-        td.textContent = text;
-        tr.appendChild(td);
-      }
-      rows.appendChild(tr);
-    }
-    table.appendChild(rows);
+    table.className = "lmsmatch";
+    const found = matched.map(([slug, f]) => ({ slug, column: f.column,
+                                                header: f.header, how: f.how }));
+    makeTable({
+      key: "lms",
+      el: () => table,
+      columns: [
+        { key: "slug", label: "Skill" },
+        { key: "column", label: "Column", cls: "lmscol" },
+        { key: "header", label: "Heading", cls: "lmshead" },
+        { key: "how", label: "How", cls: "lmshow stretch", resetHere: true },
+      ],
+      rows: () => found,
+    }).render();
     const fold = document.createElement("details");
     const label = document.createElement("summary");
     label.textContent = "Columns";
@@ -7551,7 +8283,8 @@ function gbDrawProfile() {
     const el = document.createElement(kind === "pick" ? "select" : "input");
     el.id = id;
     if (kind !== "pick") el.spellcheck = false;
-    wrap.appendChild(el);
+    if (kind === "pick") el.className = "psel";
+    wrap.appendChild(kind === "pick" ? selectArrow(el) : el);
     row.appendChild(wrap);
     return el;
   };

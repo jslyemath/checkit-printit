@@ -89,7 +89,7 @@
         <label title="When the form stops accepting choices. Students are told this date in the form.">Form closes
           <input id="a-due" type="datetime-local"></label>
         <label title="Whether students pick at most, at least, or exactly a number of skills — or as many as they like.">How many
-          <select id="a-limit"></select></label>
+          <select id="a-limit" class="psel"></select></label>
         <label id="choose-wrap" title="How many skills that limit refers to.">Skills
           <input id="a-choose" type="number" min="1" max="40"></label>
       </div>
@@ -147,167 +147,152 @@
   </section>
 
   <section id="view-print" class="view" hidden>
-    <!-- The page title *is* the job. It used to be a read-only
-         "Extravaganza - 12 Oct" in the old top bar, with the editable
-         copy buried in a panel called "This run" -- so the one that
-         looked authoritative was the one you could not change, and the
-         panel's name was true of the entire tab. Both are gone: the
-         heading is the field. -->
-    <!-- Name over date, and Reset pinned to the corner. They were all
-         one wrapping row, so at a narrow window Reset dropped onto a
-         second line and the header grew a step. -->
-    <header class="pagehead stacked">
-      <div class="pagehead-main">
-        <input id="p-title" class="pagetitle" type="text" spellcheck="false"
-               placeholder="Name this run" aria-label="What this run is called"
-               title="Prints at the top of every paper, and names the job folder.">
-        <input id="p-date" class="pagedate" type="date"
-               aria-label="The day it happens"
-               title="Prints on the paper, names the job folder, and is how a response is matched to an assessment.">
-      </div>
-      <!-- An icon button, like every other secondary action in the app.
-           It was the one piece of loose underlined-looking text left in
-           a page header, which is why it read as out of place. The
-           reset glyph is the Roster's. -->
+    <!-- The Print job tab, as agreed through five prototype rounds
+         (DESIGN 23): the header names the run; the table is who gets
+         what; the panel on the right is the settings; the bar along the
+         bottom counts and builds. Nothing important leaves the window --
+         the table and the panel scroll inside it. -->
+    <header class="pagehead phead">
+      <input id="p-title" class="pagetitle" type="text" spellcheck="false"
+             placeholder="Name this run" aria-label="What this run is called"
+             title="Prints at the top of every paper, and names the job folder.">
+      <!-- A button that opens the browser's own date picker. It was a
+           label over an invisible date input, and a click there landed
+           on the input's text -- which focuses a part of the date and
+           opens nothing (his report, 2026-11-27). The input stays for
+           its value and its picker, under the button and out of the tab
+           order; beside it rather than inside, because a button may not
+           hold an input. -->
+      <span class="pdatebox">
+        <button id="p-date-btn" type="button" class="pdate"
+                title="The day it is sat: printed on every page, and it names the job folder.">
+          <span id="p-date-glyph"></span><span id="p-date-text"></span>
+        </button>
+        <input id="p-date" type="date" tabindex="-1" aria-hidden="true">
+      </span>
+      <span class="spacer"></span>
+      <button id="p-open" type="button" class="pbtn" aria-haspopup="menu">Open</button>
       <button id="print-reset" class="iconbtn undo" type="button"
-              aria-label="Empty every field on this tab"
-              title="Empty every field on this tab, ready for the next run. It becomes an unsaved change: Save keeps it, Discard puts it back."></button>
+              aria-label="Start a new run: empty every setting"
+              title="Start a new run: empty every setting. Discard puts it back."></button>
     </header>
     <p id="print-blocked" class="banner warn" hidden></p>
-    <!-- "The roster changed since you last opened this tab" is news, not
-         a saving matter. It lived in the save bar until that bar learned
-         to hide itself when clean -- which is exactly when this notice
-         is worth reading. -->
     <p id="print-news" class="banner" hidden></p>
+    <p id="print-seating" class="banner warn" hidden></p>
     <div id="print-conn-bar" class="banner" hidden></div>
 
-    <!-- Annotated sections: the name and its `?` in a left gutter, the
-         controls to the right, separated by a rule rather than boxed.
-         Polaris's settings layout -- the header is distinguished by
-         position instead of by shouting. `annot-full` drops the gutter
-         for content that wants the width, which is the table. -->
-    <section class="annot" id="pull-panel">
-      <div class="annot-head">
-        <h3>Responses</h3>
-        <button class="hint" type="button" aria-expanded="false"
-                aria-label="How responses are matched">?</button>
-      </div>
-      <div class="annot-body">
-        <p class="hint-text" hidden>Scoped by the date each student
-          confirmed, not by when they answered: a form collects all term,
-          and the confirmation is what says which assessment an answer is
-          for. Where somebody answered twice, the later answer wins.</p>
-        <p id="pull-why" class="muted" hidden></p>
-        <div class="toolbar">
-          <button id="pull-run" class="primary">Pull responses</button>
-          <button id="pull-dry">Check without writing</button>
-        </div>
-        <div id="pull-out"></div>
-      </div>
-    </section>
-
-    <section class="annot">
-      <div class="annot-head">
-        <h3>Paper</h3>
-      </div>
-      <div class="annot-body">
-        <div class="fields">
-          <label title="Print an answer key for each distinct paper.">Keys
-            <span class="tickwrap"><input id="p-keys" type="checkbox"></span></label>
-          <label title="How many copies of each key." id="p-keycopies-wrap">Key copies
-            <input id="p-key-copies" type="number" min="1" max="9"></label>
-          <label title="Print each student's name on their paper. Turn off for an anonymous set.">Names
-            <span class="tickwrap"><input id="p-names" type="checkbox"></span></label>
-          <label title="The student id in the header: the number on a named run, boxes to write in on a blank one.">ID field
-            <span class="tickwrap"><input id="p-ids" type="checkbox"></span></label>
-          <label title="The scanning code in the footer. Off means a sheet can only be sorted by reading it.">Footer code
-            <span class="tickwrap"><input id="p-codes" type="checkbox"></span></label>
-        </div>
-      </div>
-    </section>
-
-    <section class="annot">
-      <div class="annot-head">
-        <h3>What this run prints</h3>
-      </div>
-      <div class="annot-body"><div id="modes"></div></div>
-    </section>
-
-    <section class="annot" id="variants-panel" hidden>
-      <div class="annot-head">
-        <h3>Variants</h3>
-        <button class="hint" type="button" aria-expanded="false"
-                aria-label="Which skills appear here">?</button>
-      </div>
-      <div class="annot-body">
-        <p class="hint-text" hidden>Only skills that offer a choice appear
-          here, and only once they are in the run. A run that leaves one
-          unchosen is refused rather than drawn at random.</p>
-        <div id="variants" class="fields"></div>
-      </div>
-    </section>
-
-    <section class="annot">
-      <div class="annot-head">
-        <h3>Extras</h3>
-        <button class="hint" type="button" aria-expanded="false"
-                aria-label="What a spare is">?</button>
-        <span id="extras-count" class="sec-count"></span>
-      </div>
-      <div class="annot-body">
-        <p class="hint-text" hidden>Spare copies, printed after the class
-          set with a blank name line.</p>
-        <div id="extras"></div>
-        <button id="extras-add" class="act">Add a spare</button>
-      </div>
-    </section>
-
-    <!-- No gutter: five columns and 45 rows want every pixel. Drawn with
-         one, the skill column went from a real name to a bare digit. -->
-    <section class="annot annot-full">
-      <div class="annot-head">
-        <h3>Who gets what</h3>
-        <span id="who-count" class="sec-count"></span>
-      </div>
-      <div class="annot-body">
-        <div id="who-stale" class="banner warn" hidden></div>
-        <div class="scroller">
-          <table id="who">
-            <thead><tr><th id="who-pick-head" hidden></th>
-              <th>Name</th><th>Section</th>
-              <th>Version <button id="reset-versions" type="button" class="reset off"
-                  title="Put every student back on their seat's version.">&#8634;</button></th>
-              <th>Will get</th>
-              <th class="overridecell">Override <button id="reset-overrides" type="button" class="reset off"
-                  title="Clear every override; use what each student chose.">&#8634;</button></th>
-            </tr></thead>
-            <tbody></tbody>
+    <div class="pbody">
+      <div class="ptable" id="p-tablearea">
+        <div id="p-result" class="presult" hidden></div>
+        <div class="pcard">
+          <table id="p-who">
+            <thead><tr id="p-head"></tr></thead>
+            <tbody id="p-rows"></tbody>
           </table>
         </div>
       </div>
-    </section>
 
-    <section class="annot">
-      <div class="annot-head">
-        <h3>Build</h3>
-      </div>
-      <div class="annot-body">
-        <div class="toolbar">
-          <button id="p-preview">Preview the draw</button>
-          <button id="p-build" class="primary">Build the PDF</button>
-          <span class="spacer"></span>
-          <button id="p-reveal" class="act" hidden>Open the folder</button>
+      <!-- `slide`: the panel goes in and out by its width, its contents
+           held at their own so nothing reflows on the way. -->
+      <!-- A side panel and its rail (DESIGN 25): the button on the
+           panel puts it away, leaving the rail, whose button brings it
+           back from the same spot. -->
+      <div class="sidedock">
+      <div class="pside slide" id="p-side">
+      <!-- The head does not scroll, so the button keeps the rail's spot
+           whether or not the settings below have a scrollbar. -->
+      <div class="sidepane">
+        <div class="sidehead"><span class="plabel">Settings</span>
+          <button id="p-side-shut" class="sidebtn" type="button"
+                  aria-controls="p-side"></button></div>
+      <aside class="ppanel" aria-label="Print settings">
+        <div class="pgroup pimport" id="pg-import">
+          <div class="plabel">Import choices</div>
+          <!-- Pull sits beside the box it fills (his pick, 2026-11-28):
+               in the label it read as collapsing the group. -->
+          <div class="pfromrow">
+            <select id="p-from" class="psel" aria-label="Import choices from"></select>
+            <button id="p-pull" type="button" class="ppull"
+                    aria-label="Pull new responses from the form"
+                    title="Pull new responses from the form"></button>
+          </div>
+          <div id="p-responses" class="presponses"></div>
+          <div id="pg-noans" class="pdependent">
+            <div class="plabel">No-choice default</div>
+            <div id="p-noans" class="ptiles pnoans"></div>
+          </div>
         </div>
-        <div id="build-out"></div>
-      </div>
-    </section>
 
-    <div class="savebar" id="print-bar" hidden>
-      <span class="dirty"></span>
-      <span class="spacer"></span>
-      <button id="print-save" class="primary">Save</button>
-      <button id="print-revert">Discard</button>
+        <div class="pgroup">
+          <div class="plabel">Add for everyone</div>
+          <div id="p-every" class="ptiles pevery"></div>
+        </div>
+
+        <div class="pgroup" id="pg-vars" hidden>
+          <div class="plabel">Variants</div>
+          <div id="p-vars" class="pvars"></div>
+        </div>
+
+        <div class="pgroup" id="pg-versions">
+          <div class="plabel">Versions</div>
+          <div class="pstepper" id="p-versions">
+            <button id="p-ver-down" type="button" aria-label="One fewer version"></button>
+            <input id="p-ver-count" type="text" inputmode="numeric"
+                   aria-label="How many versions">
+            <button id="p-ver-up" type="button" aria-label="One more version"></button>
+          </div>
+          <p id="p-ver-note" class="pnote" hidden></p>
+        </div>
+
+        <div class="pgroup">
+          <div class="plabel">Include</div>
+          <div class="ptoggles">
+            <button id="p-names" type="button" class="ptoggle" data-field="names">Names</button>
+            <button id="p-ids" type="button" class="ptoggle" data-field="ids">ID field</button>
+            <button id="p-codes" type="button" class="ptoggle" data-field="codes">Scan code</button>
+          </div>
+        </div>
+
+        <div class="pgroup">
+          <div class="plabel">Answer keys</div>
+          <!-- One control: None, 1, 2, 3 and a box for any other number,
+               inside one border, as the prototype drew it. -->
+          <!-- The track's classes are here as well as in `makeTrack`, so
+               the box is not a bare white input while the tab loads. -->
+          <div id="p-keys" class="track fill">
+            <input id="p-key-copies" class="trackbox" type="text" inputmode="numeric"
+                   placeholder="#" aria-label="Copies of each key, any number">
+          </div>
+        </div>
+      </aside>
+      </div>
+      </div>
+      <div class="siderail" id="p-rail" hidden>
+        <button id="p-side-open" class="sidebtn" type="button"
+                aria-controls="p-side"></button></div>
+      </div>
     </div>
+
+    <!-- The bar is this tab's save bar: the counts, Unsaved and Discard
+         when something has changed, and Build. It is always drawn here,
+         because Build always applies. -->
+    <div class="savebar" id="print-bar" hidden>
+      <span id="p-tally" class="ptally"></span>
+      <span class="spacer"></span>
+      <span class="dirty"></span>
+      <button id="print-revert" type="button" class="act" hidden>Discard</button>
+      <span class="psplit">
+        <button id="p-build" type="button" class="primary pbuild"
+                aria-describedby="p-build-why"></button>
+        <button id="p-buildmore" type="button" class="primary pchev"
+                aria-label="More: save as draft" aria-haspopup="menu"></button>
+      </span>
+      <span id="p-build-why" class="pvh"></span>
+    </div>
+
+    <div id="p-menu" class="pfloat pmenu" role="menu" hidden></div>
+    <div id="p-blockers" class="pfloat pblockers" hidden></div>
+    <div id="p-editor" class="pfloat peditor" hidden></div>
   </section>
 
   <!-- The seating view is an application, not a page with controls
@@ -342,36 +327,9 @@
       <p id="runs-empty" class="muted" hidden></p>
 
       <div class="scroller">
-        <table id="runs">
-          <thead><tr>
-            <th>Title</th><th>Date</th><th>Built</th>
-            <th>Papers</th><th>Students</th><th>Seed</th>
-            <th class="stretch"></th>
-          </tr></thead>
-          <tbody></tbody>
-        </table>
+        <!-- The delisted runs are this table's last band (DESIGN 26.2). -->
+        <table id="runs"></table>
       </div>
-
-      <section class="annot annot-full" id="runs-delisted-wrap" hidden>
-        <div class="annot-head">
-          <h3>Delisted</h3>
-          <span id="runs-delisted-count" class="sec-count"></span>
-        </div>
-        <div class="annot-body">
-          <p class="muted">Out of the way, not deleted. A delisted run
-            can still be opened, reprinted and relisted.</p>
-          <div class="scroller">
-            <table id="runs-gone">
-              <thead><tr>
-                <th>Title</th><th>Date</th><th>Built</th>
-                <th>Papers</th><th>Students</th><th>Seed</th>
-                <th class="stretch"></th>
-              </tr></thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
     </div>
 
     <div id="runs-detail" hidden>
@@ -424,13 +382,7 @@
         </div>
         <div class="annot-body">
           <div class="scroller">
-            <table id="run-skills">
-              <thead><tr>
-                <th>Skill</th><th>Papers</th><th>Versions</th>
-                <th>Seeds</th>
-              </tr></thead>
-              <tbody></tbody>
-            </table>
+            <table id="run-skills"></table>
           </div>
         </div>
       </section>
@@ -504,13 +456,7 @@
         </div>
         <div class="annot-body">
           <div class="scroller">
-            <table id="mail-who">
-              <thead><tr>
-                <th>Name</th><th>Results</th><th>Pages</th>
-                <th class="stretch"></th>
-              </tr></thead>
-              <tbody></tbody>
-            </table>
+            <table id="mail-who"></table>
           </div>
           <div class="toolbar">
             <button id="mail-send" class="primary">Send</button>
@@ -550,7 +496,7 @@
          that used to live here is gone: it hid two switches, and two
          switches are cheaper to show than to hide. -->
     <div class="isle at-tl">
-      <div id="seat-sections" class="seg"></div>
+      <div id="seat-sections"></div>
       <!-- Save is absent until there is something to save. Most of
            the time a Save button is a button with nothing to do, and
            Discard beside it is a button with nothing to undo. -->
@@ -1155,12 +1101,17 @@
      visible behind it and the cell it came from stays lit, so working
      down a column after a scan does not mean closing and reopening
      one dialog per student. -->
-<aside id="cellpanel" class="flyout" hidden aria-labelledby="cell-who">
+<!-- `slide` is the outer box, which goes in and out by its width; the
+     panel inside keeps its own, so its text does not reflow as it moves
+     (his ask, 2026-11-27: tween it, do not just appear). -->
+<div id="cellside" class="slide flyside" hidden>
+<aside id="cellpanel" class="flyout" aria-labelledby="cell-who">
   <div class="flyout-top">
     <span class="flyout-who" id="cell-who"></span>
     <span class="flyout-where" id="cell-where"></span>
     <span class="spacer"></span>
-    <button id="cell-close" class="iconbtn tiny" title="Close"></button>
+    <button id="cell-close" class="sidebtn" type="button"
+            aria-controls="cellside"></button>
   </div>
   <!-- Which cell this is, as a strip rather than a second heading:
        the student is the subject and the skill is the context. -->
@@ -1179,6 +1130,12 @@
     <button id="cell-next" class="iconbtn tiny" title="The student below"></button>
   </div>
 </aside>
+</div>
+<!-- Progress's rail (DESIGN 25): shown on Progress while the panel is
+     put away; its button reopens the last cell. -->
+<div class="siderail" id="cellrail" hidden>
+  <button id="cell-open" class="sidebtn" type="button"
+          aria-controls="cellside"></button></div>
 
 <dialog id="ask" class="ask">
   <h3 id="ask-title"></h3>

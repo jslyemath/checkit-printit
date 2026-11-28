@@ -373,7 +373,19 @@
 
 .zoomnum { width: 44px; padding: 0; justify-content: center;
            font-variant-numeric: tabular-nums; }
-#seat-sections { display: flex; gap: 3px; }
+/* The section switch is the app's one choice control (`.track`), in the
+   island's colours: the island is a scope of its own, so the track's
+   tokens are pointed at the island's here rather than the track drawn
+   a second time. */
+#seat-sections.track {
+  --surface-2: var(--isle);
+  --surface-3: var(--isle-2);
+  --line: var(--isle-line);
+  --muted: var(--isle-dim);
+  --ink: var(--isle-ink);
+  --accent: var(--isle-key);
+  --accent-ink: var(--isle-key-ink);
+}
 
 .at-tl { top: 12px; left: 12px; }
 .at-tr { top: 12px; right: 12px; }
@@ -1476,18 +1488,11 @@
   border: 1px solid var(--isle-line);
   border-radius: 12px;
   box-shadow: var(--isle-shadow);
-  /* Thin, in the island's own greys. The default scrollbar was the
-     one piece of unstyled browser furniture left in the app. */
-  scrollbar-width: thin;
-  scrollbar-color: var(--isle-dim) transparent;
+  /* The app's one scrollbar (style.css, top). It had a thin one of its
+     own until 2026-11-28, when every scrollbar in the app was made one
+     (his request). Not clipped to the corners as `.roundclip` does:
+     a clip-path would cut off this island's shadow too. */
 }
-.pen::-webkit-scrollbar { width: 8px; }
-.pen::-webkit-scrollbar-track { background: transparent; }
-.pen::-webkit-scrollbar-thumb {
-  background: var(--isle-dim); border-radius: 4px;
-  border: 2px solid transparent; background-clip: content-box;
-}
-.pen::-webkit-scrollbar-thumb:hover { background-clip: padding-box; }
 
 .pen.over { border-color: var(--isle-key); }
 
