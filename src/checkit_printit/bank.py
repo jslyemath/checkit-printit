@@ -26,6 +26,21 @@ class BankError(Exception):
     pass
 
 
+#: Where a bank keeps the names a person reads for its variants, next to
+#: the other files printit owns in a bank (`printit.sty`).
+VARIANT_NAMES_FILE = os.path.join("printit", "variants.toml")
+#: The same, as a sentence says it: one spelling on every system.
+VARIANT_NAMES_SHOWN = "printit/variants.toml"
+
+
+def tidy_variant(code):
+    """`listing_only` as "Listing only": the fallback when the bank's names
+    file has no entry, so a raw code never reaches the page."""
+    words = str(code).replace("_", " ").replace("-", " ").split()
+    text = " ".join(words)
+    return text[:1].upper() + text[1:] if text else str(code)
+
+
 class Bank:
     """A CheckIt bank, as the print tool needs it."""
 
@@ -142,6 +157,79 @@ class Bank:
         return sorted({label for label in
                        (self.variant(slug, s) for s in self.printable_seeds(slug))
                        if label})
+
+    # -- variant names ----------------------------------------------------
+
+    def _variant_name_table(self):
+        """`printit/variants.toml`, read once: {slug: {code: name}}.
+
+        **The instructor's words for the generator's codes** (DESIGN 23).
+        A code like `listing_only` is stamped into every generated
+        version, and changing what is stamped would mean re-rolling every
+        version -- so the name a person reads lives beside the bank's
+        other print files, can change at any time, and never reaches the
+        platform. Hand-written, so TOML (principle 6).
+
+        A file that cannot be read, or a name that is not text, is
+        refused with a sentence rather than half-used.
+        """
+        cached = getattr(self, "_names", None)
+        if cached is not None:
+            return cached
+        path = os.path.join(self.path, VARIANT_NAMES_FILE)
+        table = {}
+        if os.path.isfile(path):
+            import tomllib
+            try:
+                with open(path, "rb") as f:
+                    raw = tomllib.load(f)
+            except (OSError, tomllib.TOMLDecodeError) as exc:
+                raise BankError(f"{path} could not be read: {exc}") from None
+            for slug, names in raw.items():
+                if not isinstance(names, dict):
+                    raise BankError(
+                        f"{path}: [{slug}] should be a table of code = \"name\" "
+                        f"lines, not {type(names).__name__}.")
+                for code, name in names.items():
+                    if not isinstance(name, str) or not name.strip():
+                        raise BankError(
+                            f"{path}: {slug}.{code} should be a name in quotes.")
+                table[slug] = {code: name.strip() for code, name in names.items()}
+        self._names = table
+        return table
+
+    def variant_name(self, slug, code):
+        """What a person reads for one variant: the file's name, or a tidy
+        version of the code -- never the raw code with its underscores."""
+        named = self._variant_name_table().get(slug, {}).get(code)
+        return named or tidy_variant(code)
+
+    def variant_names(self, slug):
+        """{code: name} for every variant this skill's printable versions
+        carry, in `variant_labels`' order."""
+        return {code: self.variant_name(slug, code)
+                for code in self.variant_labels(slug)}
+
+    def variant_name_problems(self):
+        """Entries in `printit/variants.toml` that name no real variant.
+
+        A misspelt code would otherwise fall back to the tidied code
+        without a word -- a name typed and quietly not used. Returned as
+        sentences, for a caller to show.
+        """
+        problems = []
+        slugs = set(self.slugs())
+        for slug, names in sorted(self._variant_name_table().items()):
+            if slug not in slugs:
+                problems.append(f"{VARIANT_NAMES_SHOWN} names {slug}, which is "
+                                f"not in this bank.")
+                continue
+            real = set(self.variant_labels(slug))
+            for code in sorted(set(names) - real):
+                problems.append(
+                    f"{VARIANT_NAMES_SHOWN}: {slug} has no variant {code!r}. "
+                    f"Its variants are: {', '.join(sorted(real)) or '(none)'}.")
+        return problems
 
     def seeds_with_variant(self, slug, variant):
         if variant is None:
