@@ -365,6 +365,26 @@ the **session's** working directory (`../checkit`). Then:
 **The front end's rules** (DESIGN 13 is the design document; read it
 before changing anything visual):
 
+- **One piece per job, used everywhere.** Before building a table,
+  band, frozen column, select, scrollbar or side panel, use the one
+  that exists. **A second copy fails `tests/test_one_copy.py`**; each
+  copy drifted from the others before it existed (2026-11-28). The pieces:
+
+  | job | the one piece |
+  |---|---|
+  | a table | `makeTable` (DESIGN 24, 26.2): sorting, bands, frozen columns, sizing, rows. Every table in the app is one, Prior assessments' and the gradebook's included |
+  | a student's name in a table | `nameColumns` (Last and First, frozen, ordered by the table's switch); the Roster adds its Pref pair |
+  | how roomy a table is, and its text | `--row-h`, `--ctl-h`, `--head-h`, and one heading and one cell, on `.dtable` (DESIGN 26.1): a tab may colour or align a column, never size, weight, space, case or pad it |
+  | section bands | `sectionRuns`, `sectionBand`, through `makeTable`'s `bands` and `tail` |
+  | frozen columns | a column's `pin: "left"` is a wish: `makeTable` freezes them up to a third of the scroller (`fitPins`; the leading name never thaws), numbers them, marks the last `.pinedge`, and `pinOffsets` places them. A name part is at most `NAME_MAX` (DESIGN 26.10) |
+  | a dropdown | `select.psel` inside `selectArrow`'s box (the app's `chev`); every `<select>` is one. 32px, a table row's control height in a table |
+  | pick one of a few | `makeTrack` (DESIGN 26.6, 26.10): a rounded track with the choice filled in. The marks, Answer keys, Seating's section switch |
+  | a scrollbar | `scrollbar-color` on `:root`, nothing else; `.roundclip` clips one to rounded corners |
+  | a side panel | `.sidebtn` on the panel and on its `.siderail`, through `setDock` and `dockButton` (DESIGN 25); `--side-w`; the tween is `.slide` and `slidePanel` |
+
+  A tab may add to a piece through its options (a column's `cell`, a
+  band's `lead`); it may not restyle it under its own id. If a piece
+  cannot do what a tab needs, change the piece, so every tab gets it.
 - **Everything is a token**: no raw hex, radius or gap. One hue, OKLCH
   260. Figtree is vendored, never a CDN.
 - **Never `confirm`, `alert` or `prompt`** -- the desktop app's pane

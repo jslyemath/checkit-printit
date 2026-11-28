@@ -5073,3 +5073,1027 @@ The options, his to choose:
    prints tomorrow what it printed yesterday.
 2. **He sets the eight by hand** on the Roster after importing. Until he
    does, those papers print the registrar's given name.
+
+## 23. The Print job tab, redesigned (2026-11-21 to 11-27)
+
+**Status: agreed through five rounds of a clickable prototype, and
+built 2026-11-27** (steps 1 to 6; "as built" subsections below record
+where the build decided what the prototype left open). The prototype is
+the reference for look and behaviour:
+https://claude.ai/artifact/PNb6psYVL2SgiFCBkdKmq2 (version 5, plus the
+corrections in "His last round" below). The options page that started
+it is https://claude.ai/artifact/6mBvA3aNuFDNhaiTFrrNZY. Each decision
+below is his unless marked as a proposal.
+
+### What was wrong
+
+- The tab was 1,600px tall: eight stacked panels, with Build at the
+  bottom.
+- Words did the work of controls: a sentence under every control, a
+  subtitle under every list.
+- There was no type scale.
+- There were two 30-row checklists, each scrolling inside the page.
+- Variants were raw code names, in a panel far from their skill.
+- Save and Build were separate steps, and the "Save first" toast landed
+  on Save.
+
+### Layout
+
+- **Header**, fixed to the top of the window:
+  - the title (editable in place) and the date, pinned left;
+  - **Open** and reset, pinned right.
+
+  The date is an 8px rounded box like the buttons beside it, not a
+  pill: a pill reads as a tag or a status, and nothing else in the tab
+  has one. All three controls share one height (32px), one border
+  weight and one font weight, so the header is one row of one material.
+- **The class table** fills the middle and scrolls on its own, both
+  ways.
+- **Settings** sit in a docked panel on the **right**, about 276px, in
+  the material of Progress's flyout (`--surface-1`, a border on the
+  edge it meets the table):
+  - Material puts a side sheet opposite the navigation, which here is
+    the left rail;
+  - Apple presents an inspector as the trailing column;
+  - it puts Progress and Print on one rule: left is where you go, right
+    is settings for what is in the middle.
+- **The action bar**, fixed across the bottom like the Save bar, and
+  always present on this tab, because Build always applies:
+  - counts on the left, number then word with space between and no
+    separator characters: "8 students 24 papers 14 keys 2 spares";
+  - "Unsaved" and Discard when something has changed;
+  - the **Build PDF** split button, pinned bottom-right.
+
+  Microsoft's layout guidance puts commit buttons in the lower-right,
+  and this is where Save already lives in the app.
+- **Nothing important leaves the window.** The page height is the
+  window's (one grid row of `minmax(0, 1fr)`), so the panel and the
+  table scroll inside it. In prototype v4 the tall panel had stretched
+  the page and pushed Build below the bottom edge.
+
+### The panel, top to bottom
+
+1. **Import choices.** One box, holding the import and the setting that
+   depends on it:
+   - a label, with Pull as a small download button at its right;
+   - a dropdown: **None** first, then every date the form has responses
+     for, newest first, defaulting to the newest;
+   - a line underneath, numbers in bold: "**5** answered **4** ticked
+     didn't" -- answers for that date, and ticked students without
+     one;
+   - **No-choice default**, a grid shown only when a date is chosen.
+
+   **Answers for any other date are simply not answers** (his ruling).
+   The "chose for another day" warnings are gone; there is nothing
+   left to be stale. The "Check without writing" dry run is gone: it
+   existed because a pull overwrote the roster's choices, and per-date
+   storage (below) overwrites nothing.
+2. **Add for everyone.** A grid, always shown. It is the same thing the
+   old "Same for all" / `simply_print` did: with Import choices on None,
+   every paper is exactly this list. So the mode toggle is gone, and
+   nothing resets when the import changes.
+3. **Variants.** One row per skill in play that has variants: the slug,
+   then a dropdown of friendly names. A row with nothing chosen is
+   outlined amber. The row appears only while its skill is in play.
+4. **Versions.** A − [n] + stepper, the middle box typed into, like the
+   seating chart's zoom. The minimum is 1, and it defaults to the
+   seating chart's count. **Above the chart's count**, the control is
+   highlighted and a short note appears, only while that is true,
+   saying the letters past the chart's last one are assigned by hand in
+   the table.
+5. **Include.** Three toggles, each an icon and a word: Names, ID field,
+   Scan code.
+6. **Answer keys.** A segmented None · 1 · 2 · 3, then a plain text box
+   (no spinner, since 1 to 3 are already buttons) for any other number.
+
+The grids:
+- six columns, slug tiles in the app's own face (Figtree), the title on
+  hover;
+- no marker for "has variants": the Variants rows say that;
+- no icons on these labels, and no explanatory text under any control.
+
+### The table
+
+- **Columns:** a tick, Name, Sec, Ver, and **Skills**. All sortable with
+  the app's existing sorter.
+- **Section bands**, each with a checkbox that ticks or unticks the
+  whole section and shows the partial state.
+- **Skills is one clickable box spanning two sub-columns**:
+  - "chose or default" -- one column, because the two are mutually
+    exclusive;
+  - "for everyone".
+
+  Clicking anywhere in the box opens the editor.
+- **Chip styles match the grid each skill came from**, so the source is
+  shown by shape and fill, never colour alone (WCAG 1.4.1):
+  - chose, or an override: a raised neutral chip with an ink border;
+  - no-choice default: a green outline on a light fill, as that grid's
+    selected tiles;
+  - added for everyone: solid green, as that grid's selected tiles;
+  - excluded for this student: dashed and crossed through, never
+    simply missing.
+- **The editor** is a popover with one grid:
+  - this paper's own skills, styled by their source; changing them
+    makes an override;
+  - Add-for-everyone skills solid; clicking one excludes it for this
+    paper only;
+  - "Undo changes" and "Apply".
+- **Spares are rows**, in their own band at the bottom. Each has a
+  tick, a version and skills, edited with the same popover, and starts
+  as a no-answer student's paper would. "Add a spare" is the band's
+  last line. Nothing about spares stays in the panel.
+- **Draw is dropped**:
+  - the table already shows each paper's version;
+  - the seeds a run used are recorded, and shown in Prior assessments,
+    for the one case that needs them (a reprint).
+
+### Build
+
+- **It saves first.** One click both saves and builds. The job file
+  still records exactly what was built.
+- **It is never disabled** when something blocks it (Smashing;
+  Roselli; Basis). Instead:
+  - an amber outline and a count badge;
+  - hovering lists the blockers;
+  - clicking opens a short list above the button, each item jumping to
+    and flashing the control that fixes it;
+  - the amber stays on that control too.
+
+  The server still refuses a bad build: the page's check is a
+  courtesy, never the rule.
+- **The split button** (NN/g, Fluent): Build PDF with a document icon,
+  and a chevron for **Save as draft**. The primary action is not
+  repeated in the menu. One shared outline; the chevron is rounded on
+  its outer edge only.
+- **Open** in the header lists named drafts, then recent prior runs.
+  Opening one loads its settings as unsaved changes, so Discard still
+  works.
+
+### What changes underneath
+
+1. **Friendly variant names**: `printit/variants.toml` in the bank, one
+   table per skill mapping the code name to a label (option V1). A code
+   name with no entry is tidied automatically (`listing_only` becomes
+   "Listing only") and never shown raw. Nothing is regenerated; the
+   labels never reach the platform.
+2. **Responses per date.**
+   - A pull stores every response in `record.db` (tool-written, so
+     SQLite: principle 6): one row per student and confirmed date, the
+     latest for that pair winning, as now.
+   - It no longer writes choices into `roster.toml`.
+   - The job names `import_from` (an ISO date, or empty for None).
+   - The build reads that date's choices from the record into the
+     same `skills` the selection modes already compose
+     (`apply_selection_modes`), so the composition rule is unchanged.
+   - A roster still carrying `skills` / `chose_for` from before is read
+     as one more dated set of answers (principle 9).
+3. **Exclusions.** A new `[exclude]` table in the job and the
+   publication: student key to slugs removed from `append_for_everyone`
+   for that student only. `apply_selection_modes` takes it.
+4. **Spare rows.** `[[spare]]` entries, each with `skills` and
+   `version`, replacing `[[extras]]` (one skill, N copies, versions
+   shuffled).
+   - An old `[[extras]]` entry is read as N spare rows of that skill
+     with the shuffled versions it always had.
+   - `build_extras` becomes a build of named-less papers, the same as
+     a student's.
+5. **Version count.** `versions` in the job: the number of letters
+   this run uses.
+   - It defaults to the chart's count, and letters past it only ever
+     come from per-student moves.
+   - **His ruling (2026-11-27): below the chart's count, seat letters
+     past the count wrap** (A B C D with 2 becomes A B A B). The
+     existing collision check reports any neighbours that then share
+     one.
+6. **Named drafts**, in `courses/<course>/drafts/<name>.toml`, in
+   `job.toml`'s own format. `job.toml` stays the working draft.
+7. **The mode keys go.** `mode` and `simply_print` become `import_from`
+   plus `append_for_everyone`. An old draft with `mode = "same"` is
+   read as None plus its list.
+
+### Order of work
+
+Each step is tested and break-checked before the next.
+
+1. Friendly variant names.
+2. The job model: `import_from`, `exclude`, `spare` and `versions`,
+   with old drafts read as before.
+3. The build: exclusions, spare rows, the version count.
+4. Responses per date: pull, store, the import.
+5. Named drafts and Open.
+6. The tab itself, rebuilt to the prototype, then operated in the
+   browser on Demo.
+
+### His last round (2026-11-27), applied to the build, not the prototype
+
+- No explanatory text under Versions; the stepper replaces the
+  segmented control.
+- Skills as one box over two sub-columns, as above. The prototype's
+  popover did not open in its column layout, which the build must not
+  repeat.
+- Counts as number then word.
+- The split button's chevron was rounded on the wrong side with a
+  thinner outline.
+- The answer-keys box has no spinner.
+- The date is a box, not a pill.
+- The header controls are made uniform.
+
+### The job model, as built (steps 2 and 3, 2026-11-27)
+
+Steps 2 and 3 are built together. A run file in the new shape, read by
+the old build, would quietly print the wrong papers -- an `import_from`
+of None that the build did not know would have read every student's
+choices -- and this is a live course.
+
+**One rule for every paper.** A student's paper and a spare's are made
+by the same function (`roster.paper_skills`), in this order:
+
+1. **Own skills.** An override if there is one; else, when importing,
+   the student's answer for that date; else nothing.
+2. **No-choice default**, when own is empty and a date is imported.
+   Under None there is no default: the grid is hidden then, so a value
+   left in it must not reach paper.
+3. **Add for everyone**, each skill not already there and not excluded
+   for this paper.
+
+**The draft** (`job.toml`) gains, and loses:
+
+| key | value | old draft read as |
+|---|---|---|
+| `import_from` | `""` for None, or an ISO date | `mode = "same"`: `""`. `mode = "chose"`: the draft's own date -- the old tab already called any other day's answer stale |
+| `[exclude]` | student key = slugs taken off Add for everyone | nothing excluded |
+| `[[spare]]` | `on`, `skills`, `exclude`, `version` | each `[[extras]]` entry as `copies` rows of its one skill, version drawn, every Add-for-everyone skill excluded -- so it prints what it did |
+| `version_count` | letters this run uses; 0 is the chart's count | 0 |
+| `mode`, `simply_print` | no longer written | `simply_print` joins the front of `append_for_everyone`; overrides are dropped, because "same" never printed them |
+
+A spare row's `skills` are its own, as an override is a student's:
+empty means "as a student who did not answer". `version` empty means
+drawn, shuffled among the run's versions as extras always were.
+`on` is the row's tick; an unticked spare stays in the draft and is not
+in the run.
+
+**The old tab keeps working** until step 6 replaces it.
+`printjob.legacy_view` adds `mode`, `simply_print` and `extras` to what
+the tab is sent, and `save_draft` upgrades what it sends back by the
+same rule as an old file. Both go in step 6.
+
+**The run** (`publication.toml`), as the app writes it:
+
+- `[selection] import_from` is always written -- `""` is an answer,
+  and absence means a file from before it (principle 9), which reads
+  every student's choices whatever their date, as such a run did.
+- `default_when_missing` is written only when importing.
+- `[exclude]` and `[[spare]]` (ticked rows only) are new.
+- `[print] version_count` is written only when it is not the chart's.
+- Old keys still read: `simply_print` and `[[extras]]` replay exactly
+  as they built. A file mixing `simply_print` with `import_from`, or
+  carrying a default under None, is refused with a sentence.
+
+**The version count.** Named `version_count`, not the `versions` of
+item 5, because `[versions]` already holds the per-student moves. Below
+the chart's count, a seat's letter wraps (his ruling); above it,
+nothing changes until a student is moved by hand. A move or a spare
+naming a letter past the count still draws that letter.
+`printed_collisions` reads the wrapped letters, so neighbours who now
+share one are reported.
+
+### Responses per date, as built (step 4, 2026-11-27)
+
+**Where they live.** A `response` table in `record.db`, one row per
+student and confirmed date: the student's roster key, the ISO date, the
+skills in the order chosen, any options that named no skill, and the
+form's own timestamp. No address: the key is what joins (principle 5),
+and nothing needs the address once it has been matched (principle 8).
+
+This is the one place the record feeds a build, and `record.py`'s
+opening says why it may. The rest of the record is what printing did;
+this table is what students asked for, an input like the roster, kept
+in SQLite because the tool writes it (principle 6).
+
+**A pull mirrors the form.** Every row is replaced, in one transaction,
+by what the form holds now:
+
+- An answer deleted from the form leaves the record too. An answer
+  that lingered after its response was deleted would be a wrong paper.
+- **Refused** when the form returns no responses and the record holds
+  some: a form that suddenly holds nothing is likelier a fault than a
+  fact. `--force` mirrors it anyway.
+- Nothing else refuses a pull now. The old refusal for an unknown
+  address or skill would, under a mirror of every date, block every
+  pull for the rest of term over one bad response from September.
+  Both are still reported on every pull, for every date.
+
+**Which date.** The confirmation says month and day ("Friday, 9/25").
+The year is the one that puts that day nearest the response's own
+timestamp, so a December answer for 1/8 is January of the next year.
+
+**Which answer.** The latest per student and date, across every address
+the student has. Before, the latest won per address, so a student
+answering once from each of two addresses counted twice.
+
+**An option naming no skill** is stored on the row, beside the skills
+it did name. A build whose imported answers include one, for a student
+in the run, is **refused**, naming the student and the option. An
+override for that student fixes it. Better than a paper quietly short
+of a skill the student asked for.
+
+**The roster's old answers** (`skills`, `chose_for`), written by pulls
+before this, are read as one more dated set (principle 9). They count
+for their own date only, and a record row for the same student and date
+wins.
+
+**An answer with no date counts for no date.** In step 3, an undated
+answer counted for any date, as "from before dates were". That is the
+10/16 failure, an old choice read as a current one, and his ruling says
+an answer for another day is not an answer. MAT 106's roster has one.
+A run file with no `import_from` still reads every roster choice
+whatever its date, as such a run did.
+
+**A pull no longer writes `roster.toml`.**
+
+**The old tab, until step 6:**
+
+- Its staging table shows each student's answer for the draft's import
+  date, or the run's date.
+- Its "Check without writing" still works: a pull with `write=False`.
+- The pull report keeps its shape for the course's assessment date.
+  `stale` is gone, because a pull clears nothing now.
+
+**For step 6's dropdown:** `responses.answered_dates` lists every date
+with answers, newest first, with a count.
+
+### Named drafts and Open, as built (step 5, 2026-11-27)
+
+**A named draft is a copy of the working draft.** "Save as draft" first
+saves the working draft (`job.toml`), as every edit does, then copies
+it under a name to `courses/<course>/drafts/<file>.toml`.
+
+- It is in `job.toml`'s own format, written by the same code, so there
+  is one writer of the format.
+- The name a person typed is kept inside the file (`draft_name`). The
+  file's own name is that name made safe for a folder, which can lose
+  characters, so it is never read back as the name.
+
+**Saving over a name.**
+
+- A name already saved is refused unless the request says to replace
+  it; the tab asks first.
+- Two different names that make the same file name (`W1/W2` and
+  `W1_W2`) are refused outright, naming the draft already there. Saying
+  "replace" does not override this.
+- A name must have something in it, and is at most 60 characters.
+
+**Open** lists:
+
+1. the named drafts, most recently saved first;
+2. the course's runs, newest first, leaving out delisted ones.
+
+What the tab calls "recent" is the tab's to cut.
+
+- **Opening a draft** sends back its whole contents, title and date
+  included -- it is that draft -- and saves nothing. The tab shows them
+  as unsaved changes, so Discard puts the working draft back.
+- **Opening a run** is the existing reuse (`printjob.reuse`): its
+  settings, never its title, date, seeds or per-student edits.
+
+**Not built: deleting a named draft.** It was not in what he agreed,
+and the list only grows by his own saves. A file in `drafts/` can be
+deleted by hand meanwhile. Proposed for step 6 if he wants it.
+
+### The tab, as built (step 6, 2026-11-27)
+
+**Save as draft names the draft by its title**, as the prototype did
+("Saved *title* as a draft"). It saves the working draft and files a
+copy under that title. If a draft with that title exists, the tab asks
+before replacing it. So there is no separate Save: an edit is kept by
+Build or by Save as draft. Leaving the page with unsaved changes asks
+first, as Roster does.
+
+**Ticks are `who` and `only`.**
+
+- Every live student ticked is `who = "all"`.
+- Anything less is `"these"`, with the ticked keys in `only`.
+- None ticked is a blocker, and the build refuses it too.
+
+**Versions.**
+
+- The stepper shows `version_count`, or the chart's count when it is 0.
+- Setting it back to the chart's count stores 0, so a later change to
+  the chart is followed.
+- A student's Ver menu offers the run's letters. A spare's adds
+  "Drawn", the empty version, so an old extras row says truthfully what
+  it does.
+- **A second copy of the wrap rule** (`assemble.wrapped`) lives in the
+  page, because the table has to show the letters as the stepper moves.
+  It is one line of modulo, and a test holds the two together.
+
+**Build** sends the draft with the request. The server saves it through
+`api_print_save`, so it is checked the same way, then builds. One click,
+one request: no window in which a draft is saved and not built.
+
+**The result card** sits above the table, as the prototype placed it:
+
+- "Built", with Open PDF and Folder;
+- below it, every warning the old tab printed, each its own line:
+  collisions, unseated students, header gaps, an anonymous run,
+  overrides that matched nobody, a record that could not be written,
+  and template fields nobody sets.
+
+A pull's report uses the same card.
+
+**Notices** that had banners keep them, above the table: no roster or
+no bank, the roster changed since the tab was last open, and the form
+connection.
+
+**His first look (2026-11-27), applied:**
+
+- **A student with no skills is not a blocker.** Not every student needs
+  a skill for a print job. The build gives such a student no handout
+  (no paper, no record row, not in the count), and the bar counts
+  students who get a paper.
+- **The blocker count is inside Build**, after its label. It was a
+  corner badge, and on a split button a corner belongs to neither half.
+- **Import choices reads "17 answered 21 didn't"**, out of the whole
+  class, with no mention of ticks.
+- **Unsaved is a dot**, the rail's mark, with the words on hover and
+  for a screen reader.
+- **The bar is in the tab's flow, not floating**, so it cannot cover the
+  table however tall it gets. **Build never wraps**: the counts give way
+  first.
+- **The header's three controls share one material**, and the dead
+  space under the header (three stacked gaps) is one 12px gap.
+- **The table's scroller has no top padding.** The rows scrolled
+  through that strip, above the sticky headings.
+
+**His second look (2026-11-27), applied:**
+
+- **The date is a button that opens the browser's picker**
+  (`showPicker()`). It was a label over an invisible date input, and a
+  click there focused part of the date and opened nothing.
+- **The bar's counts become glyph and number** (person, page, key,
+  spare) when the words would wrap. Decided from the words' own layout
+  every time, so it cannot flap. The word stays as hover and accessible
+  name.
+- **The button that opened a float closes it**: Build and its blockers,
+  the chevron and its menu, Open and its menu.
+- **A band's count is at its right end, in words** ("4 students"), as on
+  the Roster, and sticks to the visible edge as the Roster's does.
+- **Every control in the panel is 32px in `--t-md` at 600.** The keys
+  are one control in one border: None, 1, 2, 3, then the box for any
+  other number as the last segment.
+- **The panel's selects draw their own arrow** a padding's width from
+  the edge. The app has no standard select: five places style a native
+  one each (`.fields`, `.picker`, `.vpick`, `.psel`, `.pver`). Making one
+  is a roadmap item.
+- **The settings panel collapses**, from a button at the header's right
+  end that stays put; remembered per browser. It and the Progress
+  drill-in **slide** (`.slide`, `slidePanel`: one copy for both). The
+  app honours "reduce motion", which switches the slide off.
+- **The heading's checkbox matches the rows'.** The app's `td input`
+  made the rows' 20px wide and the heading's stayed 13.
+- **The Skills heading is one line**: "Skills" over the paper's own part,
+  "For everyone" over the second. The second line of sublabels made the
+  whole header twice as tall.
+- **printit stopping says so.** "Failed to fetch" on every tab switch
+  was the Demo server stopped under an open page. A failed request now
+  puts up the same lasting bar as a restart, naming the cause.
+
+**His picks from the options (2026-11-28), applied:** the count is one
+fraction, "17 of 38 answered", its number amber while anyone is
+missing. The verb may still change; options offered. Pull is a 32px
+button beside the box, the box's own height and border, and hidden
+with no form. It stays a button rather than pulling on its own,
+"for now".
+
+**His third look (2026-11-28), applied:**
+
+- The count reads "17 of 38 responded" (his word), its number in the
+  ink colour, not amber.
+- The dropdowns' arrow is the app's own `chev` glyph, turned down, laid
+  over the select by `selectArrow` (not two gradients).
+- The skills column is "Per student", beside "For everyone".
+- **The table is the Roster's, where the Roster has the piece.** The
+  sort was already shared (`makeSorter`). The bands are now the
+  Roster's `sectionBand`, with the group's tick as a first cell, so
+  the section name and the count both hold still when the table
+  scrolls sideways; before, Print had its own band, whose name
+  scrolled away. The frozen columns are the Roster's rules and its
+  `pinOffsets`: tick, #, and Name stay. The bands follow the Roster's
+  rule too: drawn from runs of one section in the sorted rows, so a
+  sort that interleaves sections removes them. Spares are their own
+  band at the bottom, as Dropped is on the Roster.
+- **A # column: the place in the stack.** It shows the ticked students
+  in seating order, which is print order, then the ticked spares,
+  which `assemble` puts last. A row that will not print shows a dash.
+  It sorts by seating place, so ticking a box never moves a row. It
+  is the default sort, and the reset says "Back to print order".
+
+**Not yet one table.** He asked for one table for every tab, modified
+per tab. What is shared today: the sorter (five tables) and the
+section bands (Roster, Progress, Print). What is not: column sizing
+and the drag-to-resize grip (`sizeColumns`, `addColumnGrip`, Roster
+only, hard-wired to `#roster` and `COLUMNS`), and how a row is drawn.
+The roadmap carries the rest.
+
+**Still open: collapsing a side panel.** He likes one button in one
+place, but sees two problems: Progress has no natural spot for it,
+and on Print the header button is far from the panel it opens. The
+proposal in front of him puts the button on the panel and leaves a
+rail when it is shut, for both tabs (notes, "His third look").
+
+**The bridge to the old tab goes**: `legacy_view`, `tab_mode`, and the
+upgrade of a request. A request still carrying `mode`, `simply_print`
+or `extras` is a caller bug and is **refused**. `upgrade` stays,
+because it reads old files.
+
+## 24. One table for every tab (proposed 2026-11-28)
+
+**His request:** one table, built once and adjusted for each tab's
+needs, rather than a table per tab. It is belief 2, "one copy of each
+rule", applied to the place it has failed most visibly: the Print tab
+grew its own band, which drifted from the Roster's (the name scrolled
+away, the count did not), and its own column freezing, which slipped a
+pixel the Roster's does not.
+
+### 24.1 What there is today
+
+Six tables. One piece is shared by all of them; the rest are
+written up to three times.
+
+| | sort | bands | frozen columns | widths | rows drawn by |
+|---|---|---|---|---|---|
+| Roster | `makeSorter` | `sectionBand`, plus Dropped | `pinleft`, `pinleft2`, `pinright`, offsets from `pinOffsets` | `sizeColumns` (measured, squeezed by `rank`), drag grip on the frozen names | its own loop, a branch per kind of column |
+| Print | `makeSorter` | `sectionBand` with a tick cell, plus Spares | `pinleft` to `pinleft3`, the Roster's rules | the browser's (`table-layout: auto`) | `studentRow`, `spareRow` |
+| Progress | `makeSorter` | `sectionBand`, but static | its own CSS: Name at a fixed 190px, Sec at 54px | `evenSkillColumns` | its own loop |
+| Scans, matched | `makeSorter` | none | none | none: its columns carry `min` and `grow`, which nothing reads | a generic loop over `column.cell(row)` |
+| Scans, unplaced | `makeSorter` | none | none | none | the same generic loop |
+| Scans, imported stacks | `makeSorter` | none | a `pinright` class with no rule behind it | none | the same generic loop |
+
+So there are **three ways of freezing a column** (the Roster's
+classes, Progress's fixed widths, and a class on the stacks table that
+does nothing), **two of drawing a row** (a loop that knows each column,
+and Scans' loop that asks the column), and **one way of sizing**, which
+only the Roster has.
+
+### 24.2 The shape
+
+One function, `makeTable(spec)`, that owns everything a table does and
+nothing a tab means. A tab hands it a description; it hands back
+`render()`.
+
+```
+makeTable({
+  table,        the <table> element
+  key,          names it in saved widths and shut bands ("roster", "print")
+  columns,      as today, plus the fields below
+  defaults,     the default sort, as today
+  resetTitle,   as today
+  rows,         () => the rows to show
+  groups,       optional: how rows fall into banded groups
+  rowClass,     optional: row => a class for its <tr> ("dropped", "poff")
+})
+```
+
+**A column** keeps every field `makeSorter` reads now, and gains the
+ones that are today scattered:
+
+- `cell(row)`: what goes in the cell. Scans' convention, which every
+  table adopts. The Roster's editable inputs, Progress's coloured
+  marks and Print's skill box each become a `cell` function, kept in
+  the tab that owns them.
+- `pin: "left" | "right"`: frozen. The frozen columns at the left are
+  numbered by the table in order, so a tab never writes `left2` or
+  `left3` again, and `pinOffsets` places them.
+- `resize: true`: carries the drag grip. Today only the Roster's
+  frozen names do.
+- `min`, `max`, `floor`, `grow`, `rank`: the Roster's sizing hints,
+  read by one `sizeColumns` that takes the table instead of reaching
+  for `#roster`. A table that gives none is left to the browser, as
+  Print's is now.
+
+**Groups** are the bands. `groups` says what to group by and what to
+put at the bottom:
+
+```
+groups: {
+  by: "section",                          bands from runs of one section
+  lead: (members) => a cell,              optional, Print's tick
+  tail: [{ label, noun, rows, key }],     Roster's Dropped, Print's Spares
+}
+```
+
+The rule stays the Roster's: a band is drawn only while the sorted rows
+run one section after another, so a sort that interleaves them removes
+the bands. A tail group never mixes with the rest and is sorted inside
+itself.
+
+**What stays in the tab:** the columns and their cells, what a click
+on a row does, and anything drawn around the table: Progress's legend,
+the Roster's count, Print's tally.
+
+### 24.3 In what order
+
+Each step is a move with no visible change, so each is checked by
+measuring before and after: every column's width, every frozen cell's
+position across a scroll, and every band. That is how the pin slip was
+found.
+
+1. **The Roster becomes the first `makeTable`.** Most of the code
+   comes from it, so this is mostly a move. Checked on Demo and
+   Scratch 48, whose 48 rows are the size that shows a width problem.
+2. **Print**, dropping `studentRow`, `spareRow` and its own loop.
+3. **Progress**: its fixed-width freezing goes. Its band stays static
+   if he still wants it that way (the reasoning is in `style.css`, above
+   `#progress-grid tr.secband td`).
+4. **The three Scans tables**: their loop is already the target shape.
+   The `pinright` that does nothing either gets the rule or goes.
+
+### 24.4 His answers (2026-11-28)
+
+- **Only frozen columns can be dragged wider**, as on the Roster now.
+  So `resize` is not a column option: every frozen column at the left
+  carries the grip, and no other.
+- **The bands behave the same on all three tables already.** The
+  question was wrong: Progress's band *cell* is static in its CSS, but
+  the name and count inside it stick, as on the Roster and Print. He
+  checked and saw no difference.
+- **Scans gets section bands** whenever its rows run by section, by
+  the same rule as everywhere else. Under its usual sort, by
+  confidence, they will not show.
+
+### 24.5 One way of showing and sorting a name
+
+There are two today. The Roster's is the one he has worked on most
+(DESIGN 22): First and Last are columns of their own, each sorting
+ascending then descending, frozen together, with the switch on the
+second that turns both pairs round. Progress and the Scans matched
+table have one Name column whose heading cycles four ways (surname
+each way, then given name each way). Print has one Name column that
+sorts on the whole printed name.
+
+**The Roster's way, everywhere.** Every table that lists students has
+two frozen columns for the name, in the order the switch says, each
+sorting ascending then descending, and the grip on both. The switch
+stays one per table, so turning the Roster round does not turn
+Progress round (his ruling of 2026-11-20). What the two columns hold
+is the name the table is about: the registrar's on the Roster, which
+also has the Pref pair, and on the other tables the name that prints,
+`Student.display` in its parts. The server sends the parts; the
+browser does not split a name.
+
+### 24.6 One roominess
+
+Measured on Demo, 2026-11-28, the same way on each tab:
+
+| table | text | row | heading |
+|---|---|---|---|
+| Roster | 15px, in an edit box | 45px | 32px |
+| Progress | 15px | 31px | 35px |
+| Print | 13px | 39px, set by its 26px select and 30px skills box | 35px |
+| Prior assessments | 15px | 35px | 31px |
+
+He finds the Roster too roomy, in both text and padding. **One set of
+measures for every table**, as tokens that the shared table's CSS
+reads and no tab overrides:
+
+- text `--t-md` (13px); a name in weight 600 where it is the row's
+  subject;
+- every row 34px, from 4px of padding above and below and **every
+  control in a cell 26px tall**: the Roster's edit boxes, the version
+  select, the skills box, the action buttons;
+- headings 32px, `--t-xs` upper case, as now;
+- bands 32px.
+
+The Roster shrinks most: 45px rows become 34. Print's rows shrink when
+its skills box comes down from 30px to 26. Progress gains 3px a row.
+**Checked on `Scratch 48`** before and after, since a 48-row tab is
+where row height shows.
+
+### 24.7 Already done (2026-11-28)
+
+- **One scrollbar.** The Roster drew its own (no arrows, and a white
+  square where its two bars met), the Seating palette had a thin one,
+  and the rest were the browser's. Now every scroller is the browser's
+  bar, arrows included, coloured by one `scrollbar-color` on `:root`,
+  which also colours the corner. A table frame clips its bars to its
+  rounded corners with `clip-path` (`.scroller`, `.roundclip`). The
+  Seating palette is the exception to the clipping, because a clip
+  would cut off its shadow.
+- **The rule, enforced.** WORKING_RULES belief 2 now names the
+  interface, printit's map lists the one piece for each job, and
+  `tests/test_one_copy.py` fails on a second copy. It also lists the
+  copies not yet folded in (six tables' sorters, eleven select rules)
+  and fails if that list grows or goes stale. Watched failing on a
+  planted scrollbar rule and a planted sorter.
+
+### 24.8 Built (2026-11-28)
+
+All six tables are `makeTable`s, in the order of 24.3: Roster, Print,
+the three on Scans, Progress. The sorter ratchet is down to
+`makeTable`'s own. Where the build differs from the plan above, the
+build is what holds:
+
+- **Rows are 35px, not 34.** A 26px control with 4px above and below
+  is 34, and the 1px rule under each row makes 35. Every table was
+  measured at 35, with 32px headings and bands a row tall. The Roster
+  needed its edit boxes and its drop button made blocks: inline, they
+  sat on the text baseline and made its rows a pixel taller.
+- **Print's frozen columns are not draggable.** Only a table that
+  sizes its own columns (`size`, the Roster) carries the grip. Print,
+  Progress and Scans are laid out by the browser.
+- **The name switch in a browser-laid-out table** sits at its
+  heading's right edge with room kept for it. A float, as on the
+  Roster, takes no width there, and it lay on "FIRST".
+- **A guessed part of a name** (the roster has no First and Last for
+  that student yet) is greyed, with the whole name and where to fix it
+  on hover. `name_guessed` comes from the server alongside the parts.
+- **Progress's frozen columns** are the shared rule now; its own
+  fixed-width sticky CSS for Name and Sec is gone. Its two name
+  columns are 118px each.
+
+## 25. A side panel shuts to a rail (proposed 2026-11-28)
+
+He wants one collapse button in one place on every tab, and named two
+problems with what is built. Progress has no natural spot for one, and
+on Print the button in the page header is far from the panel it opens.
+Nothing in other apps settled it (notes, "His picks, and what other
+apps do with a side panel").
+
+**The proposal.** The button belongs to the panel, at its top-right
+corner. A shut panel does not vanish: it leaves a rail, 28px wide, at
+the window's right edge, with the button in the same place. So:
+
+- **It is found where the panel is.** It sits on the panel, not in
+  the header across the page.
+- **It never moves.** Open or shut, the button is at the same
+  top-right spot, because the rail is at the same right edge (the
+  Zotero request).
+- **Progress gets it by the same rule.** Its drill-in is the same
+  panel. A click on a cell opens it as now; the button shuts it to
+  the rail, which holds the last cell picked.
+
+**The cost** is 28px of table on every tab with a panel, whether or
+not it is open. Shown to him on Progress before anything is built;
+**he accepted it** (2026-11-28).
+
+**One symbol, both tabs.** The button is `»` while the panel is open
+(it goes toward the edge) and `«` on the rail (it comes back out), on
+Print and Progress alike. The Print header's `sidepanel` toggle goes,
+and so does the drill-in's `×`.
+
+**One width, both tabs: 280px.** Print's panel is 276px today and
+Progress's 240px. The design systems looked at give one default width
+for a side panel and a few fixed sizes when more are needed, never a
+width per screen: SAP Fiori's side panel opens at 320px, and Material's
+side sheet runs from 256px to 400px. Ours become one token, 280px:
+Print's six skill tiles across still fit, and Progress's skill title,
+cut off at 240px ("Greatest Common Di..."), gains 40px. Neither panel
+can be dragged wider: restraint, and his answer on columns.
+
+**Leaving the tab.** The panel lives outside its tab's section, so
+hiding the tab left Progress's open over every other tab (his report,
+2026-11-28; fixed the same day: `show()` shuts it at once, without the
+slide). Under the rail, leaving a tab leaves that tab's rail behind
+with it.
+
+**Built (2026-11-28).** `setDock(box, rail, open)` and `dockButton` are
+the one way either panel opens and shuts; the Print header's toggle and
+the drill-in's `×` are gone. Measured, both panels 280px, and each
+button at the same spot open and shut: Print's 4px from the window's
+edge and 80px down, Progress's 19px in (left of the page's own
+scrollbar) and 8px down. Two things the plan did not say:
+
+- **The button is in a head that does not scroll.** On Print it was
+  first put inside the settings, which scroll, so it sat inside their
+  scrollbar, 15px from where the rail's would be. Print's panel is now
+  a non-scrolling `.sidepane` holding a "Settings" head and the
+  scrolling settings. Progress's panel does not scroll as a whole.
+- **Progress's rail before any cell is picked** says "Click a cell in
+  the grid and it opens here." rather than opening an empty panel.
+  After that it reopens the last cell, lit.
+
+Print remembers whether its panel is out (`printSideShut`), as before.
+Progress's opens on a click and is shut on every visit.
+
+## 26. One table, second pass: type, dropdowns, choices (2026-11-28)
+
+His look at the build of 24 and 25, the same day. Six asks and a
+question.
+
+### 26.1 One look for every table's text
+
+**What he saw.** Print's table "still isn't in alignment with the
+others": the names bold, the heading cut off at the bottom, the fonts
+mismatched. Measured on Demo:
+
+| | heading | aligned | name |
+|---|---|---|---|
+| Roster | 12px, weight 600, spacing .04em | middle | 400 |
+| Print | 11px, weight 700, spacing .07em | bottom | 600 |
+| Progress | 12px, 600; skill headings 12px at .02em | middle | 400 |
+
+24 shared the heights (24.6) and left each tab's own type on top of
+them: `#p-who th`, `#progress-grid th.skillcol`, `table.matched th`.
+Bottom alignment with no padding is the "cut off": the letters sat on
+the heading's bottom rule. And the bold name was 24.6's own words, "a
+name in weight 600 where it is the row's subject", which no other
+table did.
+
+**The rule.** One heading and one cell, set once on `table.dtable`:
+
+- heading: 12px, weight 600, upper case, spacing .04em, muted,
+  centred top to bottom, 8px each side;
+- cell: 13px, weight 400, the ink colour, 4px above and below and 8px
+  each side. **A name is weight 400** on every table.
+
+A tab may still colour a column (muted counts) and align it (numbers
+to the right). It may not set a size, weight, case, spacing or padding
+on its cells or headings. `tests/test_one_copy.py` fails on a rule that
+does, outside a list of the exceptions that hold pictures (the matched
+and unplaced pages, 24.6).
+
+### 26.2 Every table, Prior assessments included
+
+Five tables were left out of 24: the run list, the delisted runs, a
+run's skills, the email page's class list (21), and the column match
+in the gradebook settings. All become `makeTable`s.
+
+- **Delisted is the run list's last band**, shut until opened, as the
+  Roster's Dropped is. It was a second table under its own heading;
+  the sentence under that heading ("Out of the way, not deleted...")
+  becomes the band's tooltip.
+- **The email list's names are the two name columns** (24.5). The
+  server sends the parts with each letter, as it does for Print.
+
+### 26.3 The print order leaves the frozen block
+
+Frozen on Print: the tick, Last and First. `#` becomes an ordinary
+column straight after First.
+
+### 26.4 How wide a frozen block may be (both chosen; 26.10)
+
+He agrees the frozen part may be too wide, and asked what apps that
+are not spreadsheets do. What was found:
+
+- **NN/g** ("Data Tables: Four Major User Tasks", 2022): freeze the
+  heading row and the first column, which should be the row's
+  human-readable identifier. Nothing more is named.
+- **Canvas and Brightspace gradebooks** freeze the student's name.
+  Split into Last and First, both are frozen. Canvas offers the
+  section and ids as optional secondary information in the name's
+  own cell, not as frozen columns of their own.
+- **Airtable** allows at most three frozen fields. **Notion** lets the
+  reader pick "freeze up to this column".
+- **AG Grid** never lets the pinned columns take more than the grid's
+  width less 50px, and unpins columns by itself when they would.
+- **Elastic's EUI**: scroll sideways "rather than compressing columns
+  into illegibility". **GitHub's Primer** lists three ways to fit a
+  narrow screen: set column widths, drop less important columns, or
+  scroll sideways.
+
+**Proposed, for him to choose:**
+
+1. **A cap.** The frozen block never takes more than about a third of
+   the table's visible width. Past that, columns stop being frozen
+   from the right, Sec first and then First, and are frozen again when
+   the window widens. This is AG Grid's rule, made gentler. Nothing
+   on screen changes at a wide window.
+2. **A width limit on a name part.** Each name column is at most about
+   140px, cut off with "..." and the whole name on hover. Long names
+   stop widening every frozen block.
+
+Either can be built without the other. Both keep the frozen block to
+the identifier, as NN/g and the gradebooks do.
+
+### 26.5 Per student never wraps
+
+The skills box stays on one line however narrow the window, and the
+table scrolls sideways instead. Rows stay one height (24.6). EUI says
+the same about short values: they never wrap or truncate. Built.
+
+### 26.6 One choice control: the track
+
+"Pick one of a few" was drawn four ways: the Scans Mark column and the
+Progress drill-in (one pill, the choice filled in place, which he
+likes), Answer keys (a box of hairline-divided cells), and the Seating
+section switch (separate buttons). Two of the four were the same
+track, built twice (`matchedMarkCell` and `cellTrack`).
+
+**The track is the one.** `makeTrack` builds it, once, with:
+
+- segments that are glyphs (the marks) or words (None, 1, 2, 3);
+- a size: the table's, `tight` for the drill-in, or `fill`, where the
+  segments share the width (the Print panel);
+- an optional number box as its last segment, lit when it holds the
+  choice (Answer keys' "any other number").
+
+Not tracks: the Versions stepper (a count, with minus and plus), the
+Include switches (each one is on or off by itself), and the nav.
+
+### 26.7 One dropdown
+
+Every `<select>` is `psel`, in the box `selectArrow` makes. In a table
+row it is the row's control height (`--ctl-h`); elsewhere 32px. The
+Print version cell keeps its one state, the accent when a version was
+moved by hand, as a state of `psel`. The rules for `select.picker`,
+`.extra select` and `select.vpick` style nothing any more and go,
+with `.seg` and `.segmented`.
+
+### 26.8 When the accent is filled and when it is a tint
+
+His question: why are the Include switches a dark green tint with
+green letters, and not the green itself with dark letters? There was
+no recorded reason. The two looks grew up separately. The rule, so
+there is one, follows what Material 3 does (a filled button for the
+main action, a tint for a selected chip or the current nav item):
+
+- **Filled** (the accent, dark letters) says **"this one"**: the chosen
+  segment of a track, the screen's one main action, and Print's
+  "for everyone" skill tiles, the stronger of its two levels.
+- **Tint** (dark green, green letters) says **"on"**: a switch where
+  any number may be on (Include, the default skill tiles), where you
+  are (the nav), and hover.
+- **Letters only**: a sorted heading.
+
+By this rule Include stays a tint, and Answer keys' chosen number
+becomes filled, because it is now a track.
+
+### 26.9 Built (2026-11-28)
+
+26.1, 26.2, 26.3, 26.5, 26.6 and 26.7, the same day; 26.4 waits for
+his choice. Verified on Demo with real clicks. Where the build adds to
+the plan:
+
+- **The frozen block's edge is the table's.** The hairline down its
+  right side was drawn three ways (`#roster .pinleft2`, `#p-who
+  .pinleft4`, Progress's own borders), so moving `#` would have left
+  Print's on the wrong column. `makeTable` marks the last frozen column
+  `.pinedge` and one rule draws it.
+- **A heading carrying the reset is right-aligned only when it has no
+  words.** The rule meant for the Roster's actions strip also pushed
+  Progress's "Last" and a run's "Seeds" to the right of their columns.
+- **Per student's two parts are each at least as wide as the widest
+  row's** (`fitSkillParts`, measured from the chips themselves), so the
+  heading's two labels still sit over their parts with nothing wrapping.
+- **Form boxes are 32px**, the dropdown's height and corners, so "How
+  many" lines up with Name and Date on Update form.
+- **Row links are weight 400** (the email list's names are row links).
+- **Found on the way, fixed:** the email list put `.warnline`, which is
+  `display: flex`, on a `<td>`, so the Pages column collapsed to its
+  16px warning sign and the row lines broke. The warning is a span in
+  the cell now. And the shared heading could not take a column with two
+  classes (`ro seedcell`); the run list drew nothing until it could.
+- **Seating's section switch** is the track in the island's colours: the
+  island points the track's colour tokens at its own, and draws nothing
+  of its own.
+
+### 26.10 His choices, and what he saw next (2026-11-28)
+
+**Both parts of 26.4.**
+
+- **The cap.** The frozen block is at most a third of the width its
+  scroller shows. Past that, frozen columns thaw from the right: Sec
+  first on Progress, then First. **The leading name never thaws**, nor
+  anything before it (Print's tick), so the row always says whose it
+  is, even when that alone is wider than the third. A thawed column
+  scrolls like any other and freezes again when the window widens.
+  `makeTable` measures the headings after drawing and watches its
+  scroller; the columns still say `pin: "left"` (the wish) and the
+  table decides what is frozen now. A hidden table measures nothing and
+  changes nothing.
+- **A name part is at most 140px**, on every table that shows one: the
+  name cuts off with "..." and the whole name shows on hover, only when
+  it is cut, so a cell's own hover text (the Scans re-match hint) is
+  not hidden behind it. On the Roster, where the names are edit boxes,
+  140px is the four name columns' widest, and a width he drags still
+  wins. Progress's name column is narrower (118px) and keeps its own.
+
+**The track is a rounded rectangle, not a pill.** He asked whether a
+pill beside rounded rectangles is acceptable. The app already had a
+rule, unwritten: a pill is a label or a status (chips, badges, the
+unsaved dot), and anything pressed is an 8px rectangle (buttons,
+dropdowns, boxes, skill tiles). Design systems give a segmented
+control their own button's shape: Apple's and Primer's are rounded
+rectangles beside rounded-rectangle buttons, and Material 3's is a pill
+because every Material 3 button is. So the track takes the button's
+8px, and each segment the radius that keeps it concentric inside
+(8px less the 2px padding and 1px border).
+
+**Individual and Everyone.** Print's skills heading says "Individual"
+over the paper's own part and "Everyone" over the rest (was "Per
+student" and "For everyone"). The panel's "Add for everyone" is a
+different thing, an action, and keeps its words.
+
+**The frozen cells' seam: not reproduced, not fixed.** He saw a gap
+between the tick and the name that broke the row rules and showed the
+columns sliding underneath. On Demo in the pane (pixel ratio 1.5),
+at 607, 800, 1000 and 1280px, scrolled by whole and fractional amounts,
+the cells meet exactly when measured and nothing shows through when
+the scrolling columns are painted red. Tried and taken out: a 1px strip
+of each frozen cell's background past its right and bottom edges. It
+changed nothing that could be seen here, and it covered the band's own
+row rule, because a positioned child's `top: 100%` is the cell's inner
+edge, above its border. The likeliest difference is his zoom: at a
+page zoom that makes the tick's 36px a fraction of a screen pixel, the
+browser smooths each sticky cell's edge separately. Waiting on his
+zoom level or a picture.
