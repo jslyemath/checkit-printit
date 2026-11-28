@@ -251,8 +251,16 @@ def build_handouts(roster, chart, publication, seeds):
     ordered, unseated = chart.order(roster) if chart else (list(roster), [])
     handouts = []
     pinned = publication.student_versions or {}
+    count = getattr(publication, "version_count", 0)
     for student in ordered + unseated:
-        version = student.version or (chart.versions[0] if chart else "A")
+        # A student with no skills on this run gets no paper, and is not a
+        # handout: not every student needs a skill for a print job (his
+        # point, 2026-11-27). The theme would print nothing for them
+        # anyway; leaving them out keeps the record and the count honest.
+        if not student.skills:
+            continue
+        version = wrapped(student.version or (chart.versions[0] if chart
+                                              else "A"), chart, count)
         # A version set for this run wins over the seat's. The collision
         # check still runs afterwards, so moving someone onto their
         # neighbour's version is reported rather than silently printed.
@@ -293,8 +301,80 @@ def build_handouts(roster, chart, publication, seeds):
     return handouts, unseated
 
 
+def wrapped(letter, chart, count):
+    """A seat's letter in a run using `count` of the chart's versions.
+
+    His ruling (DESIGN 23, 2026-11-27): below the chart's count, the
+    letters past it wrap -- A B C D with 2 is A B A B. Above it, or at 0,
+    the seat's letter stands; letters past the chart's only ever come
+    from moving a student by hand. Neighbours who now share a letter are
+    reported by `printed_collisions`, which reads what was printed.
+    """
+    versions = list(chart.versions) if chart else []
+    if not count or count >= len(versions) or letter not in versions:
+        return letter
+    return versions[versions.index(letter) % count]
+
+
+def build_spares(publication, seeds, versions, rng):
+    """`[[spare]]`: unnamed papers, each made by the student rule.
+
+    A spare with no skills of its own is a student who did not answer, so
+    it gets the no-choice default; then Add for everyone, less its own
+    exclusions -- `roster.paper_skills`, the same function as a student's.
+
+    A spare with no version is drawn: one shuffle for all of them, cycled,
+    so three drawn spares are three different papers where the run has
+    three versions -- what `[[extras]]` always did.
+    """
+    drawn = list(versions)
+    rng.shuffle(drawn)
+    out, n_drawn = [], 0
+    for n, spare in enumerate(publication.spares, 1):
+        skills = roster_mod.paper_skills(
+            spare.skills, publication.default_when_missing,
+            publication.append_for_everyone, spare.exclude,
+            publication.simply_print)
+        if not skills:
+            raise AssemblyError(
+                f"spare {n} has no skills: none of its own, no no-choice "
+                f"default, and nothing added for everyone. Give it a skill "
+                f"or remove it.")
+        version = spare.version
+        if not version:
+            version = drawn[n_drawn % len(drawn)]
+            n_drawn += 1
+        papers = []
+        for slug in skills:
+            seed = seeds.get((version, slug))
+            if seed is None:
+                raise AssemblyError(
+                    f"spare {n} asks for {slug!r}, which is not in the bank."
+                    if any(v == version for v, _ in seeds) else
+                    f"spare {n} is version {version!r}, which this run drew "
+                    f"no papers for.")
+            papers.append((slug, seed))
+        out.append(Handout(name="", section="", versions=papers,
+                           blank_name=True, version=version))
+    return out
+
+
+def spare_skills(publication):
+    """Every skill a spare could put on paper, for the draw to cover."""
+    out = set()
+    for spare in getattr(publication, "spares", ()):
+        out |= set(roster_mod.paper_skills(
+            spare.skills, publication.default_when_missing,
+            publication.append_for_everyone, spare.exclude,
+            publication.simply_print))
+    return out
+
+
 def build_extras(publication, seeds, versions, rng):
     """Spare copies, appended at the end with a blank name line.
+
+    The `[[extras]]` of a run written before `[[spare]]`, kept so it
+    replays as it built.
 
     Versions are shuffled among those available rather than cycled, so three
     extras of one skill are three different papers where possible.
@@ -551,6 +631,7 @@ def check_flat_pins(publication, roster):
         return
     printed = {slug for student in roster for slug in student.skills}
     printed |= {extra.skill for extra in publication.extras}
+    printed |= spare_skills(publication)
     if len(printed) > 1:
         letter, seed = next(iter(publication.seeds.items()))
         names = ", ".join(sorted(printed))
@@ -597,9 +678,18 @@ def versions_for(chart, publication):
 
     Appended rather than sorted in, because `versions[0]` is what an
     unseated student gets and reordering it would move them silently.
+
+    Below the chart's count, only the first `version_count` of its
+    letters (see `wrapped`) -- and still any letter a pin or a spare
+    names, which is how a version is added by hand.
     """
     versions = list(chart.versions) if chart else ["A"]
-    for letter in sorted(set((publication.student_versions or {}).values())):
+    count = getattr(publication, "version_count", 0)
+    if count and count < len(versions):
+        versions = versions[:count]
+    named = set((publication.student_versions or {}).values())
+    named |= {s.version for s in getattr(publication, "spares", ())}
+    for letter in sorted(named):
         if letter and letter not in versions:
             versions.append(letter)
     return versions
@@ -654,10 +744,15 @@ def assemble(publication, roster, chart, out_dir, theme, rng=None,
     # (RV-13). The draw itself still covers every skill -- see choose_seeds.
     needed = {slug for student in roster for slug in student.skills}
     needed |= {extra.skill for extra in publication.extras}
+    needed |= spare_skills(publication)
     seeds = choose_seeds(bank, versions, publication, rng, needed=needed)
 
     handouts, unseated = build_handouts(roster, chart, publication, seeds)
+    # Old extras first, so a run written with them draws as it did; a run
+    # has one or the other, since the app writes only `[[spare]]`.
     extras = build_extras(publication, seeds, versions, rng)
+    if publication.spares:
+        extras = extras + build_spares(publication, seeds, versions, rng)
     # Before the dry-run return, so a preview that passes and a build that
     # refuses is not a thing that can happen.
     check_variants_chosen(bank, publication, handouts, extras)

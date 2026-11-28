@@ -22,6 +22,7 @@ from . import course as course_mod
 from . import manifest as manifest_mod
 from . import publication as pub_mod
 from . import record as record_mod
+from . import responses as responses_mod
 from . import roster as roster_mod
 from . import seating, theme
 from .assemble import assemble, AssemblyError, FolderInUse
@@ -31,6 +32,35 @@ from .compile import compile_pdf, CompileError
 
 class BuildError(Exception):
     """Something stopped the run. The message is for a human."""
+
+
+def _refuse_unknown_skills(people, answers, publication):
+    """An imported answer naming no skill, for a student in this run.
+
+    The pull stores the options it could not read beside the ones it
+    could (DESIGN 23). Printing the rest would hand that student a paper
+    short of something they asked for, without a word -- so the build
+    stops and names them. An override for the student is the fix, and
+    is why one is not refused.
+    """
+    overrides = publication.student_overrides or {}
+    in_run = people.live()
+    if publication.only_students is not None:
+        in_run, _ = in_run.only(publication.only_students)
+    bad = []
+    for student in in_run:
+        unknown = answers.get(roster_mod.key_of(student), ((), ()))[1]
+        if unknown and not any(k in overrides
+                               for k in roster_mod.keys_of(student)):
+            bad.append(f"{student.display}: "
+                       + ", ".join(repr(o[:60]) for o in unknown))
+    if bad:
+        raise BuildError(
+            f"{len(bad)} student(s)' answers for {publication.import_from} "
+            f"name something that is not a skill in the bank:\n  "
+            + "\n  ".join(bad)
+            + "\nFix the form's options and pull again, or set those "
+              "students' skills by hand in the table.")
 
 
 @dataclasses.dataclass
@@ -175,10 +205,30 @@ def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
     except (OSError, roster_mod.RosterError) as exc:
         raise BuildError(str(exc)) from None
 
+    # Whose answers count, first: an override then replaces whatever is
+    # left, so a student overridden under Import choices None still gets
+    # the override (DESIGN 23). A date's answers come from the record,
+    # and from the roster's own older ones (`responses.answers_on`).
+    answers = {}
+    if publication.import_from:
+        record_path = (course_mod.file_in(publication.course_folder,
+                                          "record")
+                       if publication.course_folder else "")
+        answers = responses_mod.answers_on(record_path, people,
+                                           publication.import_from)
+        _refuse_unknown_skills(people, answers, publication)
+    people = roster_mod.choices_for(
+        people, publication.import_from,
+        {key: skills for key, (skills, _) in answers.items()})
+
     # Before the modes, so a student with an override but no choices of
     # their own does not also collect `default_when_missing`.
     people, unmatched_overrides = roster_mod.apply_overrides(
         people, publication.student_overrides)
+    # An exclusion for nobody is the same mistake as an override for
+    # nobody, and is reported in the same list.
+    unmatched_overrides = sorted(set(unmatched_overrides) | set(
+        roster_mod.unmatched_keys(people, publication.student_excludes)))
 
     # Who the run is for, reported here so an unmatched name is seen
     # even though the filtering itself happens in `assemble`. A name
@@ -230,6 +280,7 @@ def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
         simply_print=publication.simply_print,
         default_when_missing=publication.default_when_missing,
         append_for_everyone=publication.append_for_everyone,
+        excludes=publication.student_excludes,
     )
 
     chart = None

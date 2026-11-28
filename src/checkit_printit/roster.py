@@ -396,33 +396,87 @@ def apply_overrides(roster, overrides):
     return Roster(out), sorted(set(overrides) - used)
 
 
+def choices_for(roster, import_from, answers):
+    """Each student's own skills, as the run's Import choices reads them.
+
+    - `None`: a run from before the setting, which read every choice the
+      roster recorded whatever its date (principle 9). Unchanged.
+    - `""`: nobody's -- Import choices is None.
+    - a date: `answers`, `{key: skills}` for that date and no other
+      (`responses.answers_on`). An answer for another day is simply not
+      an answer (DESIGN 23).
+
+    Applied before overrides, which replace whatever this leaves.
+    """
+    if import_from is None:
+        return roster
+    out = []
+    for student in roster:
+        skills = answers.get(key_of(student), []) if import_from else []
+        out.append(dataclasses.replace(student, skills=list(skills)))
+    return Roster(out)
+
+
+def paper_skills(own, default_when_missing=(), append_for_everyone=(),
+                 exclude=(), simply_print=()):
+    """The skills on one paper. **The one rule**, for a student's paper
+    and a spare's alike (DESIGN 23):
+
+    1. its own skills -- an answer, or an override;
+    2. else the no-choice default;
+    3. then each Add-for-everyone skill not already there and not
+       excluded for this paper.
+
+    `simply_print` is the older "everyone gets exactly these", kept so a
+    run written with it replays as it built; it replaces step 1 and 2.
+    """
+    if simply_print:
+        chosen = list(simply_print)
+    elif own:
+        chosen = list(own)
+    else:
+        chosen = list(default_when_missing)
+    for skill in append_for_everyone:
+        if skill not in chosen and skill not in exclude:
+            chosen.append(skill)
+    return chosen
+
+
 def apply_selection_modes(roster, simply_print=(), default_when_missing=(),
-                          append_for_everyone=()):
-    """The three selection overrides, which compose.
+                          append_for_everyone=(), excludes=None):
+    """Every student's paper, by `paper_skills`.
 
     - `simply_print`: everyone gets exactly these; individual choices ignored.
-      For a day when the whole class sits the same thing.
+      Only in runs written before DESIGN 23.
     - `default_when_missing`: what a student who chose nothing gets.
     - `append_for_everyone`: added on top of whatever each student ends with.
+    - `excludes`: student key -> skills of `append_for_everyone` left off
+      that student's paper. `unmatched_keys` reports one for nobody.
 
     Returns a new Roster; the input is left alone so a caller can report on
     both.
     """
     out = []
     for student in roster:
-        if simply_print:
-            chosen = list(simply_print)
-        elif student.skills:
-            chosen = list(student.skills)
-        else:
-            chosen = list(default_when_missing)
-
-        for skill in append_for_everyone:
-            if skill not in chosen:
-                chosen.append(skill)
-
+        exclude = ()
+        for key in keys_of(student):
+            if excludes and key in excludes:
+                exclude = tuple(excludes[key])
+                break
+        chosen = paper_skills(student.skills, default_when_missing,
+                              append_for_everyone, exclude, simply_print)
         out.append(dataclasses.replace(student, skills=chosen))
     return Roster(out)
+
+
+def unmatched_keys(roster, keyed):
+    """The keys of a per-student table that match no student, sorted.
+
+    Reported rather than dropped: a line the instructor set that silently
+    does nothing is how overrides went wrong in the first place.
+    """
+    known = {key for student in roster for key in keys_of(student)}
+    return sorted(set(keyed or ()) - known)
 
 
 # ---------------------------------------------------------------- dropping --
