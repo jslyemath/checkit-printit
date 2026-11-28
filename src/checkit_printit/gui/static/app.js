@@ -7213,7 +7213,10 @@ const PRINT_COLUMNS = [
         on > 0 && on < printState.students.length,
         (all) => { setTicked(printState.students.map(s => s.key), all); renderPrint(); }));
     } },
-  ...nameColumns("print", { cls: "pname", leadCell: printLeadName }),
+  // The sort's reset on the leading name, as Progress has it: that
+  // column never thaws, so the reset is in sight however narrow the
+  // window. It sat over Individual, at the far right, until 2026-11-28.
+  ...nameColumns("print", { cls: "pname", leadCell: printLeadName, resetHere: true }),
   // Not frozen (his ask, 2026-11-28): the frozen block is the tick and
   // the name, which is what says whose row it is (DESIGN 26.3).
   { key: "order", label: "#", cls: "porder", value: seatPlace,
@@ -7226,7 +7229,7 @@ const PRINT_COLUMNS = [
   // "Skills" said only what they were, "Per student" and "For
   // everyone" were the first try).
   { key: "skills", label: "Individual", cls: "pskillcell",
-    value: (r) => printedSlugs(r).join(" "), resetHere: true,
+    value: (r) => printedSlugs(r).join(" "),
     cell: (r) => skillsBox(r) },
 ];
 

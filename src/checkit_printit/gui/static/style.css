@@ -617,8 +617,18 @@ th .namefmt { margin-left: var(--s3); }
    room for it on its right, and the switch sits in that room, after
    the label as on the Roster. The Roster sizes its columns itself and
    keeps the float. The sticky heading is the switch's containing
-   block. */
-table.dtable:not(#roster) th:has(> .namefmt) { padding-right: 36px; }
+   block.
+
+   The sort's reset, in a heading with words of its own, the same way
+   and for the same reason: on Print's Last it sat on "LAST"
+   (2026-11-28). The room is kept while the reset is hidden too, so a
+   click that moves the sort off its default does not widen the column
+   under the pointer. Still floated, pulled 28px into that room, not
+   placed absolutely: a heading that is not sticky (a run's Seeds) is
+   no containing block, and the reset landed above the table. */
+table.dtable:not(#roster) th:has(> .namefmt),
+table.dtable:not(#roster) th:has(> .undo):has(.sort, .nosort) { padding-right: 36px; }
+table.dtable:not(#roster) th:has(.sort, .nosort) > .undo { margin-right: -28px; }
 table.dtable:not(#roster) th .namefmt {
   position: absolute;
   top: 50%;
@@ -1605,7 +1615,6 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   flex: 0 0 auto;
   font-size: var(--t-sm);
 }
-#build-out p { margin: 4px 0; }
 
 /* A checkbox is shorter than a text input, so in a row of fields it sat on
    the baseline and read as misaligned. Centre the row, and let a checkbox
@@ -1768,27 +1777,6 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 /* Nothing in here is pressable yet, and a cursor that says otherwise is
    the page lying about being ready. */
 .loading { cursor: progress; }
-
-/* A control and its reset. The reset keeps its space when hidden, so a row
-   moving on or off its default does not resize the column under the
-   pointer. */
-.cellwrap { display: flex; align-items: center; gap: 5px; }
-.cellwrap input { flex: 1 1 auto; min-width: 0; }
-
-button.reset {
-  font: inherit;
-  font-size: 15px;
-  line-height: 1;
-  padding: 0 2px;
-  background: none;
-  border: none;
-  border-radius: var(--r-xs);
-  color: var(--dirty);
-  cursor: pointer;
-}
-button.reset:hover { color: var(--ink); background: var(--line); }
-button.reset.off { visibility: hidden; }
-th button.reset { margin-left: 4px; }
 
 /* The one thing left to do, so it does not look like another card. */
 .panel.attention {
@@ -3978,22 +3966,6 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
 }
 /* 1px each side: the box below has a 1px border its chips sit inside. */
 .pskillhead { align-items: center; justify-items: start; padding: 0 1px; }
-/* The sort's reset, at the heading's right end and above the split
-   heading's grid, which covered it: it could be seen and not pressed
-   (found 2026-11-28 by clicking it). "Everyone" stops short of it
-   while it shows. The sticky `th` is its containing block. */
-#p-head th.actions-head button.undo {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 1;
-}
-#p-head th.actions-head:has(button.undo:not([hidden])) .pskillhead .nosort {
-  max-width: calc(100% - 26px);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .pskills {
   align-items: center;
   /* The shared control height (DESIGN 24.6), so a row stays 34px. */
