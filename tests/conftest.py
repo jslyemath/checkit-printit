@@ -9,6 +9,7 @@ to catch a wrong path.
 import os
 import subprocess
 import sys
+import tempfile
 import textwrap
 
 import pytest
@@ -31,6 +32,16 @@ from checkit import BUNDLE_UNTIL
 # two of the suite's invented names). test_privacy.py turns it on with
 # monkeypatch, per test, where it means to.
 os.environ.pop("CHECKIT_PRINTIT_MASK_NAMES", None)
+
+# And the suite has a home of its own, for the same reason and set at the
+# same moment: before any fixture of any scope. A test that sets
+# CHECKIT_PRINTIT_HOME with monkeypatch still gets its own, and gets this
+# one back afterwards, never ~/CheckItPrintIt; so does every subprocess.
+# Courses, vaults, records, build output and the name guard's file all
+# resolve through this one variable (ROADMAP 9).
+REAL_HOME = os.path.join(os.path.expanduser("~"), "CheckItPrintIt")
+SUITE_HOME = tempfile.mkdtemp(prefix="printit-suite-home-")
+os.environ["CHECKIT_PRINTIT_HOME"] = SUITE_HOME
 
 BANK_XML = """<?xml version='1.0' encoding='UTF-8'?>
 <bank xmlns="https://checkit.clontz.org" version="0.2">
