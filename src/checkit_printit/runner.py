@@ -287,6 +287,13 @@ def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
     if publication.seating_path:
         try:
             chart = seating.load(publication.seating_path)
+        except FileNotFoundError:
+            # Refused, not one version for everyone: neighbours on the
+            # same version is a printed paper that cannot be taken back.
+            raise BuildError(
+                "this course has no seating chart yet, and the chart is "
+                "what gives each seat its version. Make one on the Seating "
+                "tab, then build again.") from None
         except (OSError, seating.SeatingError) as exc:
             raise BuildError(str(exc)) from None
 

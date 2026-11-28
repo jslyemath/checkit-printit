@@ -83,6 +83,18 @@ def papers(result):
             {h["name"]: h["version"] for h in handouts})
 
 
+class TestNoSeatingChart:
+    def test_the_build_says_to_make_one(self, course):
+        """Demo had none, and the build said `[Errno 2] No such file`. A
+        refusal, not one version for all: neighbours on one version is a
+        printed paper nobody can take back."""
+        os.remove(os.path.join(str(course), "courses", "T", "seating.toml"))
+        with pytest.raises(runner_mod.BuildError,
+                           match="no seating chart yet.*Seating tab") as caught:
+            build(course, import_from="", append_for_everyone=["AD"])
+        assert "Errno" not in str(caught.value)
+
+
 class TestWhoseAnswersCount:
     def test_none_prints_add_for_everyone_and_nobody_s_choices(self, course):
         skills, _ = papers(build(course, import_from="",
