@@ -42,7 +42,7 @@ Everything with a name in it is outside every repo, under
 | path | holds |
 |---|---|
 | `courses/<name>/` | the course: `course.toml roster.toml seating.toml room.json availability.toml form.toml gradebook.toml job.toml record.db secrets/ scans/` |
-| `jobs/<title> <date>/` | a **job**: `publication.toml` and little else |
+| `jobs/<title> <date>/` | a **job**: `publication.toml` and little else. **Shared by every course**: two courses with the same title and date write one folder (ROADMAP) |
 | `<course>/<title> <date>/` | a **run**: `main.pdf main.tex manifest.toml main.pages compile.log`, a folder per skill |
 | `vaults/<course>.json` | the pseudonym table. A **sibling** of `courses/`, so masking a course folder cannot reach it. No recovery key, on purpose |
 | `name-guard.toml` | what the name guard lets through: invented courses, words cleared by him, files of common names. Real words, so never committed |
@@ -169,7 +169,8 @@ the code and docs use against it; `tools/docs.py` checks this table.
   `\date` and `\author` (semester, instructor) come from it too.
 - **`skills` sits under `[assessment]`** in `availability.toml`, which is a
   local copy of what the form offers and can drift; `nothing_to_say()`
-  refuses a push with no skills or no date.
+  refuses a push with no skills or no date. No file reads as
+  `availability.TEMPLATE`; no seating chart refuses the build.
 - **Only `form pull` dates a choice** (`chose_for`); an undated choice is
   "unknown", never agreement.
 - **A seat carries the student id**; `Chart.order` matches on it first.
@@ -226,9 +227,9 @@ the code and docs use against it; `tools/docs.py` checks this table.
 - **`CHECKIT_PRINTIT_MASK_NAMES`** -- see the house rules. `privacy.saw` is
   called by `roster.load`, `seating.load` and `roster import`; `install()`
   wraps stdout and stderr in the CLI's entry point. A file outside a course
-  folder goes to the `unfiled` vault. **The test suite unsets it in
-  `conftest.py`, at import** -- an autouse fixture ran too late for a
-  module-scoped fixture and wrote a vault into the real home.
+  folder goes to the `unfiled` vault. **The suite unsets it, and sets
+  `CHECKIT_PRINTIT_HOME` to a temporary folder, in `conftest.py` at
+  import**: an autouse fixture ran too late and wrote into the real home.
 - **A twin is checked before it is handed over** -- read back and searched
   for every real value; a two-letter value is a leak as a whole cell. On a
   failure it is deleted and the message names columns, never values.
