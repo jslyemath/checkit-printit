@@ -263,6 +263,13 @@
             <input id="p-key-copies" class="trackbox" type="text" inputmode="numeric"
                    placeholder="#" aria-label="Copies of each key, any number">
           </div>
+          <!-- The keys PDF only (DESIGN 30); main.pdf has one to a page.
+               Shown while keys are on, as No-choice default is shown
+               while answers are imported. -->
+          <div id="pg-perpage" class="pdependent">
+            <div class="plabel">Per page</div>
+            <div id="p-keys-per" class="track fill"></div>
+          </div>
         </div>
       </aside>
       </div>
@@ -351,6 +358,7 @@
         </div>
         <div class="annot-body">
           <div id="run-facts" class="chips"></div>
+          <div id="run-files" class="toolbar"></div>
         </div>
       </section>
 
@@ -669,6 +677,29 @@
         <p id="setup-google" class="muted"></p>
         <div class="toolbar">
           <button id="setup-signin">Sign in to Google</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- The one setting that is not the course's (DESIGN 30): it is
+         about this computer's PDF app, so every course shares it. -->
+    <section class="annot">
+      <div class="annot-head">
+        <h3>This computer</h3>
+        <button class="hint" type="button" aria-expanded="false"
+                aria-label="What this setting does">?</button>
+      </div>
+      <div class="annot-body">
+        <p class="hint-text" hidden>For every course on this computer.
+          When a build finishes, the files ticked here open in this
+          computer&rsquo;s PDF app. A PDF still open when the same run is
+          built again has to be closed first.</p>
+        <div class="ptoggles" role="group" aria-label="Open after a build">
+          <span class="muted">Open after a build</span>
+          <button id="pc-open-students" type="button" class="ptoggle"
+                  data-file="students">Students</button>
+          <button id="pc-open-keys" type="button" class="ptoggle"
+                  data-file="keys">Keys</button>
         </div>
       </div>
     </section>

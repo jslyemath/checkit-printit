@@ -58,6 +58,9 @@ from .. import gradebook as gradebook_mod
 from .. import mask as mask_mod
 from .. import mailing as mailing_mod
 from .. import pageindex as pageindex_mod
+from .. import split as split_mod
+from .. import openfile
+from .. import computer as computer_mod
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 TOKEN_HEADER = "X-Printit-Token"
@@ -1507,9 +1510,21 @@ def _run_build(folder, preview, seed):
         raise GuiError(str(exc)) from None
 
     report = result.report
+    files, opened, open_errors = [], [], []
+    if result.split is not None:
+        files = sorted(split_mod.files_in(result.out))
+        opened, open_errors = _open_after_build(result.out)
     return {
         "folder": folder,
         "out": result.out,
+        # The run as the record names it, which is what the file buttons
+        # ask to open by -- never a path (DESIGN 30.2, item 8).
+        "run": os.path.basename(os.path.normpath(result.out)),
+        "files": files,
+        "opened": opened,
+        "openErrors": open_errors,
+        "splitNote": result.split_note,
+        "keysPerPage": getattr(result.split, "per_page", 0),
         "seed": result.run_seed,
         "preview": preview,
         "students": report["students"],
@@ -1652,32 +1667,77 @@ def api_print_build(course, body):
     return _build(course, preview=False, seed=body.get("seed"))
 
 
-def api_print_reveal(_course, body):
-    """Show a finished run in the file manager.
-
-    Opening the PDF itself would hand the instructor one file; the folder
-    holds the manifest and the per-skill .tex too, which is what you want
-    when something looks wrong.
-    """
-    import subprocess
-    path = str(body.get("path", ""))
-    root = runner_mod.default_output_root()
-    if not path or not _within(os.path.abspath(path), os.path.abspath(root)):
-        # Only ever somewhere printit wrote. This opens a window on the
-        # instructor's machine, so it does not take an arbitrary path.
-        raise GuiError("that is not a printit output folder.")
-    if not os.path.exists(path):
-        raise GuiError(f"{path} is not there any more.")
+def _open_after_build(out):
+    """This computer's open-after-build setting, applied to a run that
+    built and split cleanly. ([opened], [errors]) -- a file that will not
+    open is a line on the card; the build still succeeded."""
     try:
-        if sys.platform == "win32":
-            os.startfile(path)                      # noqa: S606
-        elif sys.platform == "darwin":
-            subprocess.run(["open", path], check=False)
-        else:
-            subprocess.run(["xdg-open", path], check=False)
-    except OSError as exc:
-        raise GuiError(f"could not open it: {exc}") from None
-    return {"opened": path}
+        wanted = computer_mod.load()["open_after_build"]
+    except computer_mod.SettingsError as exc:
+        return [], [str(exc)]
+    have = split_mod.files_in(out)
+    opened, errors = [], []
+    for name in wanted:
+        if name not in have:
+            continue
+        try:
+            openfile.open_path(have[name])
+            opened.append(name)
+        except openfile.OpenError as exc:
+            errors.append(str(exc))
+    return opened, errors
+
+
+def api_run_open(course, body):
+    """Open a run's student PDF, keys PDF or folder (DESIGN 30).
+
+    By run and by name, never by path: the folder comes from the record,
+    and the file from `split.files_in`. This opens a window on the
+    instructor's machine, so it takes nothing it could be steered by.
+    """
+    run_id = str(body.get("id") or "").strip()
+    which = str(body.get("file") or "")
+    if which not in split_mod.FILES + ("folder",):
+        raise GuiError(f"{which!r} is not something a run has to open.")
+    detail = record_mod.run_detail(course.file("record"), run_id) if run_id else None
+    if detail is None:
+        raise GuiError(f"no run called {run_id!r} is in this course's record.")
+    folder = detail["output"]
+    if not folder or not os.path.isdir(folder):
+        raise GuiError("this run's folder is not where the record says it is.")
+    if which == "folder":
+        path = folder
+    else:
+        path = split_mod.files_in(folder).get(which)
+        if path is None:
+            raise GuiError(f"this run has no {which} PDF.")
+    try:
+        openfile.open_path(path)
+    except openfile.OpenError as exc:
+        raise GuiError(str(exc)) from None
+    return {"opened": which}
+
+
+def api_computer(_course, _body):
+    """This computer's settings, for Settings (DESIGN 30)."""
+    try:
+        got = computer_mod.load()
+    except computer_mod.SettingsError as exc:
+        raise GuiError(str(exc)) from None
+    return {"openAfterBuild": got["open_after_build"],
+            "path": computer_mod.path()}
+
+
+def api_computer_save(_course, body):
+    wanted = body.get("openAfterBuild")
+    if not isinstance(wanted, list):
+        raise GuiError("openAfterBuild must be a list.")
+    try:
+        got = computer_mod.set_open_after_build([str(w) for w in wanted])
+    except computer_mod.SettingsError as exc:
+        raise GuiError(str(exc)) from None
+    return {"openAfterBuild": got["open_after_build"],
+            "path": computer_mod.path()}
 
 
 # ----------------------------------------------------------------- runs --
@@ -1709,6 +1769,11 @@ def _run_json(row):
         # the record -- but Reprint cannot work, and saying so here is
         # better than a button that fails when pressed.
         "onDisk": bool(row["output"]) and os.path.isdir(row["output"]),
+        # Which of the two PDFs are there to open (DESIGN 30): a run
+        # built before them, or with keys off, has fewer, and gets no
+        # button for what it does not have.
+        "files": (sorted(split_mod.files_in(row["output"]))
+                  if row["output"] and os.path.isdir(row["output"]) else []),
     }
 
 
@@ -3934,7 +3999,9 @@ ROUTES = {
     "/api/print/draft/open": api_print_draft_open,
     "/api/print/preview": api_print_preview,
     "/api/print/build": api_print_build,
-    "/api/print/reveal": api_print_reveal,
+    "/api/run/open": api_run_open,
+    "/api/computer": api_computer,
+    "/api/computer/save": api_computer_save,
     "/api/skills": api_skills,
     "/api/skills/preview": api_skills_preview,
     "/api/skills/save": api_skills_save,

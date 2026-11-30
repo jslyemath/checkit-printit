@@ -6397,3 +6397,31 @@ tested on its own, before any PDF is involved.
   and the print queue say which run each is. The name comes from the
   folder, so a run moved or renamed by hand still splits under its own
   name.
+
+### 30.6 As built (2026-11-30)
+
+- `split.py`: `layout` and `key_papers` (pure), `split_folder` (the
+  files), `names_for` and `files_in`. `runner._split` calls it after a
+  clean compile. A build with no run number writes no page index, so it
+  is not split: `split_note` says so, and the build is not failed --
+  those builds are ordinary. Any other split that fails fails the build
+  in a sentence saying `main.pdf` is complete. A split that fails part
+  way removes what it wrote.
+- `openfile.py`: the one opener, for the buttons, the setting and the
+  CLI. `/api/print/reveal`, which took a path from the page, is gone;
+  `/api/run/open` takes a run and `students`, `keys` or `folder`.
+- `computer.py`: `settings.toml` in the home, `[after_build] open`. Made
+  from a template the first time, then that one line edited. A name it
+  does not know is refused both reading and writing.
+- `checkit-printit split DIR` defaults to 1 to a page: a run's folder
+  holds no `publication.toml` to read the job's setting from (the job
+  folder does).
+- On the page: "Per page" under Answer keys, the same track, shown while
+  keys are on; `fileButtons`, one component, on the card after a build
+  and on the run page; "This computer" in Settings, two toggles.
+- Checked on a copy of Demo in a scratch home, compiled by pdflatex: 8
+  students, FCP and N1 for everyone, 4 to a page -- students 32 pages,
+  `main.pdf` 42, keys 3 sheets; every control clicked; Keys opened in the
+  PDF app from the card; the setting saved one line; a rebuild opened the
+  keys by itself. His PDF app does not lock an open file, so the "close
+  it" refusal was not met live; it has a test.

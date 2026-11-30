@@ -5705,6 +5705,10 @@ async function showRun(id) {
     + "be reprinted exactly. Starting a new run from its settings still "
     + "works.";
 
+  const files = document.getElementById("run-files");
+  files.textContent = "";
+  if (run.onDisk) files.appendChild(fileButtons(run.id, run.files));
+
   document.getElementById("run-replay").onclick = () => replayRun(run);
   document.getElementById("run-reuse").onclick = () => reuseRun(run);
 
@@ -6516,11 +6520,34 @@ async function saveSetup() {
   toast("Saved");
 }
 
+/* This computer's open-after-build setting (DESIGN 30): two toggles,
+   each saved as it is pressed, the server's answer drawn back. */
+async function loadComputer() {
+  try { drawComputer(await api("/api/computer", {})); }
+  catch (err) { toast(err.message, true); }
+}
+
+function drawComputer(state) {
+  for (const b of document.querySelectorAll("#view-setup [data-file]")) {
+    const on = state.openAfterBuild.includes(b.dataset.file);
+    b.setAttribute("aria-pressed", String(on));
+    b.onclick = async () => {
+      const want = new Set(state.openAfterBuild);
+      if (on) want.delete(b.dataset.file); else want.add(b.dataset.file);
+      try {
+        drawComputer(await api("/api/computer/save",
+                               { openAfterBuild: [...want] }));
+      } catch (err) { toast(err.message, true); }
+    };
+  }
+}
+
 async function loadSetup() {
   try {
     setupState = await api("/api/setup", {});
   } catch (err) { toast(err.message, true); return; }
   fillIdentity(setupState.identity);
+  loadComputer();
   loadTemplate();
   setupState.said = setupState.said || [];
   // Drawn at once, from a file read: whether this course already has a
@@ -6615,6 +6642,12 @@ let rosterNews = null;
 let editing = null;      // the row whose skills the editor has open
 
 const KEY_CHOICES = [[0, "None"], [1, "1"], [2, "2"], [3, "3"]];
+/* Keys to a page in the keys PDF (DESIGN 30): `split.PER_PAGE`. */
+const KEYS_PER_PAGE = [
+  [1, "1", "One key to a page, as the combined PDF prints them"],
+  [2, "2", "Two to a landscape page, side by side"],
+  [4, "4", "Four to a page, two by two"],
+];
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 /* How many runs Open lists under the drafts. The server sends them all;
    "recent" is the tab's to cut (DESIGN 23). */
@@ -7045,6 +7078,15 @@ function renderKeys() {
     },
   });
   if (document.activeElement !== custom) custom.value = listed ? "" : String(value);
+
+  document.getElementById("pg-perpage").hidden = !draft.keys;
+  makeTrack({
+    el: document.getElementById("p-keys-per"), size: "fill",
+    label: "Keys to a page",
+    choices: KEYS_PER_PAGE.map(([n, text, title]) => ({ value: n, text, title })),
+    value: draft.keys_per_page || 1,
+    onPick: (n) => { draft.keys_per_page = n; renderPrint(); },
+  });
 }
 
 function renderPanel() {
@@ -7497,14 +7539,10 @@ function renderResult() {
       + `${plural(out.keys, "key page", "key pages")}`
       + (out.extras ? `, ${plural(out.extras, "spare", "spares")}` : ""));
     top.append(big, detail, pel("span", "spacer"));
-    if (!out.preview) {
-      const pdf = pbutton("pbtn", "", () => reveal(out.pdf));
-      pdf.append(icon("pdf"), "Open PDF");
-      const folder = pbutton("pbtn", "", () => reveal(out.out));
-      folder.append(icon("folder"), "Folder");
-      top.append(pdf, folder);
-    }
+    if (!out.preview) top.append(fileButtons(out.run, out.files));
     top.appendChild(dismiss);
+    for (const e of out.openErrors || []) warn(e);
+    if (out.splitNote) muted(out.splitNote);
     if (out.headerGaps && out.headerGaps.length) {
       warn(`This course has no ${out.headerGaps.join(" and no ")}, so the top `
            + `right corner of every page prints blank. Set them in Setup.`);
@@ -7553,9 +7591,31 @@ function renderResult() {
   }
 }
 
-async function reveal(path) {
-  try { await api("/api/print/reveal", { path }); }
-  catch (err) { toast(err.message, true); }
+/* A run's files (DESIGN 30): Students and Keys, and the folder, quieter.
+   The one copy, used by the card after a build and by the run page. A
+   file the run does not have -- one built before them, or keys off --
+   gets no button. Opened by run and name; the server finds the path,
+   and opens it in this computer's own app. */
+function fileButtons(runId, files) {
+  const bar = pel("span", "pfiles");
+  const open = async (file) => {
+    try { await api("/api/run/open", { id: runId, file }); }
+    catch (err) { toast(err.message, true); }
+  };
+  for (const [file, text, what] of [["students", "Students", "the student copies"],
+                                     ["keys", "Keys", "the keys"]]) {
+    if (!(files || []).includes(file)) continue;
+    const b = pbutton("pbtn", "", () => open(file));
+    b.append(icon("pdf"), text);
+    b.title = `Open ${what} in this computer's PDF app`;
+    bar.appendChild(b);
+  }
+  const folder = pbutton("iconbtn", "", () => open("folder"));
+  folder.appendChild(icon("folder"));
+  folder.setAttribute("aria-label", "Folder");
+  folder.title = "Open the run's folder";
+  bar.appendChild(folder);
+  return bar;
 }
 
 // ---- the bar ------------------------------------------------------------

@@ -116,36 +116,56 @@ class TestTheWrongFaultWasReported:
                                         order=["AD", "SU"])
 
 
-class TestOpeningTheFolder:
-    @pytest.fixture
-    def rooted(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("CHECKIT_PRINTIT_HOME", str(tmp_path))
-        return tmp_path
+class TestOpeningARunsFiles:
+    """DESIGN 30: by run and by name, never by a path from the page."""
 
-    def test_it_opens_one_printit_wrote(self, rooted, monkeypatch):
-        opened = []
-        monkeypatch.setattr(gui_mod.os, "startfile",
-                            lambda p: opened.append(p), raising=False)
-        monkeypatch.setattr(gui_mod.sys, "platform", "win32")
-        folder = rooted / "MAT 106" / "Redo 2026-10-02"
+    class Course:
+        def file(self, _name):
+            return "record.db"
+
+    @pytest.fixture
+    def run(self, tmp_path, monkeypatch):
+        folder = tmp_path / "MAT 106" / "Redo 2026-10-02"
         folder.mkdir(parents=True)
-        out = gui_mod.api_print_reveal(None, {"path": str(folder)})
-        assert out["opened"] == str(folder)
+        (folder / "Redo 2026-10-02 students.pdf").write_bytes(b"%PDF")
+        monkeypatch.setattr(
+            gui_mod.record_mod, "run_detail",
+            lambda _path, run_id: ({"output": str(folder)}
+                                   if run_id == "Redo 2026-10-02" else None))
+        opened = []
+        monkeypatch.setattr(gui_mod.openfile, "open_path", opened.append)
+        return folder, opened
+
+    def open(self, run_id, which):
+        return gui_mod.api_run_open(self.Course(), {"id": run_id, "file": which})
+
+    def test_the_student_pdf(self, run):
+        folder, opened = run
+        assert self.open("Redo 2026-10-02", "students") == {"opened": "students"}
+        assert opened == [str(folder / "Redo 2026-10-02 students.pdf")]
+
+    def test_the_folder(self, run):
+        folder, opened = run
+        self.open("Redo 2026-10-02", "folder")
         assert opened == [str(folder)]
 
+    def test_a_pdf_the_run_does_not_have(self, run):
+        with pytest.raises(gui_mod.GuiError, match="no keys PDF"):
+            self.open("Redo 2026-10-02", "keys")
+
+    def test_a_run_the_record_does_not_have(self, run):
+        with pytest.raises(gui_mod.GuiError, match="no run called"):
+            self.open("Elsewhere", "students")
+
+    def test_anything_else_is_refused_before_the_record_is_read(self, run):
+        with pytest.raises(gui_mod.GuiError, match="not something a run"):
+            self.open("Redo 2026-10-02", "C:/Windows/notepad.exe")
+
     def test_sys_is_imported(self):
-        """The whole fault: `sys.platform` on a module that never imported
-        `sys`. A NameError here reaches the browser as "failed to fetch",
-        because the handler dies before writing anything."""
+        """The whole fault, once: `sys.platform` on a module that never
+        imported `sys`. A NameError here reaches the browser as "failed to
+        fetch", because the handler dies before writing anything."""
         assert gui_mod.sys is sys
-
-    def test_somewhere_else_on_the_disk_is_refused(self, rooted):
-        with pytest.raises(gui_mod.GuiError, match="not a printit output"):
-            gui_mod.api_print_reveal(None, {"path": str(rooted.parent)})
-
-    def test_a_folder_that_has_gone_is_refused(self, rooted):
-        with pytest.raises(gui_mod.GuiError, match="not there any more"):
-            gui_mod.api_print_reveal(None, {"path": str(rooted / "gone")})
 
 
 class TestAnUnexpectedFaultStillAnswers:
@@ -185,8 +205,8 @@ class TestAnUnexpectedFaultStillAnswers:
         def explode(_course, _body):
             raise ZeroDivisionError("something nobody planned for")
 
-        monkeypatch.setitem(gui_mod.ROUTES, "/api/print/reveal", explode)
-        status, payload = self._post(url, token, "/api/print/reveal")
+        monkeypatch.setitem(gui_mod.ROUTES, "/api/run/open", explode)
+        status, payload = self._post(url, token, "/api/run/open")
         assert status == 500
         assert "ZeroDivisionError" in payload["error"]
         assert "nobody planned for" in payload["error"]
@@ -194,10 +214,10 @@ class TestAnUnexpectedFaultStillAnswers:
     def test_a_rule_saying_no_is_still_a_400(self, running):
         """Broadening the catch must not turn every refusal into a crash."""
         url, token = running
-        status, payload = self._post(url, token, "/api/print/reveal",
-                                     {"path": "C:/nowhere"})
+        status, payload = self._post(url, token, "/api/run/open",
+                                     {"id": "x", "file": "C:/nowhere"})
         assert status == 400
-        assert "printit output folder" in payload["error"]
+        assert "not something a run has to open" in payload["error"]
 
 
 class TestResettingTheWholeJob:
@@ -253,6 +273,7 @@ class TestTheBuildReportNamesCollisions:
             # AttributeError in a test about collisions instead of
             # saying anything about collisions.
             anonymous = False
+            split, split_note = None, ""
             report = {"students": 2, "extras": 0, "skills": [], "versions": 0,
                       "keys": 0, "seeds": {}, "unseated": [],
                       "missing_fields": {},
@@ -291,6 +312,7 @@ class TestAPreviewWritesNothing:
             theme_installed = ""
             unmatched_overrides = ()
             anonymous = False
+            split, split_note = None, ""
             report = {"students": 0, "extras": 0, "skills": [], "versions": 0,
                       "keys": 0, "seeds": {}, "unseated": [],
                       "missing_fields": {}, "collisions": []}

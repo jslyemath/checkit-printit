@@ -338,7 +338,7 @@ form, Print job, Runs, Scans, Progress, Seating, Settings (`VIEWS` in
 | dropping a student | `roster.set_dropped` |
 | the open list, the assessment | `availability.set_open`, `set_assessment` |
 | the form's wording | `form.payload_for`; fixed text `boilerplate.py` |
-| building | `runner.run`; a draft becoming a job folder, `printjob.py`; the split, `split.split_folder`; opening a file, `openfile.open_path` |
+| building | `runner.run`; a draft becoming a job folder, `printjob.py`; the split, `split.split_folder`; opening a file, `openfile.open_path`, by run (`/api/run/open`) |
 | emailing a run's students | `mailing.plan`, `compose`, `send`; the script update, `provision.update_script` |
 | the gradebook export | `gradebook.produce` |
 
