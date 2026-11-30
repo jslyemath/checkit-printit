@@ -39,7 +39,7 @@ def write_raw(space, text):
 
 FULL = {
     "title": "Redo", "date": "2026-10-02",
-    "keys": False, "key_copies": 3, "names": False,
+    "keys": False, "key_copies": 3, "keys_per_page": 4, "names": False,
     # Every key of DEFAULTS, at a value that is not its default. `ids`
     # and `codes` were once missing, and `save_draft` never wrote them:
     # unticking either in the app reached nothing, because the build

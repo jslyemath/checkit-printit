@@ -43,7 +43,7 @@ Everything with a name in it is outside every repo, under
 |---|---|
 | `courses/<name>/` | the course: `course.toml roster.toml seating.toml room.json availability.toml form.toml gradebook.toml job.toml record.db secrets/ scans/` |
 | `courses/<name>/jobs/<title> <date>/` | a **job**: `publication.toml` and little else. Found again by `printjob.find_job`, which also reads the old shared `jobs/` -- only a job naming this course or none (DESIGN 27) |
-| `<course>/<title> <date>/` | a **run**: `main.pdf main.tex manifest.toml main.pages compile.log`, a folder per skill |
+| `<course>/<title> <date>/` | a **run**: `main.pdf main.tex manifest.toml main.pages compile.log`, a folder per skill, and `<run> students.pdf` / `<run> keys.pdf`, cut from `main.pdf` by `split.py` (DESIGN 30) |
 | `vaults/<course>.json` | the pseudonym table. A **sibling** of `courses/`, so masking a course folder cannot reach it. No recovery key, on purpose |
 | `name-guard.toml` | what the name guard lets through: invented courses, words cleared by him, files of common names. Real words, so never committed |
 
@@ -93,11 +93,10 @@ deleting a run with marks.
 Absence means **on**: `main_tex` writes `\cipidfalse` / `\cipcodeonfalse`
 only to turn the id field or the code off, so a newer document compiles
 against an older theme. Other off switches: `[noid]`/`[nocode]` package
-options, `build --no-ids`/`--no-codes`,
-`[print] ids/codes = false`, and `build --no-record` (no code: nothing to
-look it up in). `names = false` with `ids = false` is warned about, not
-refused. **A theme change reaches an existing bank only through
-`install --force`**, which is his call.
+options, `build --no-ids`/`--no-codes`, `[print] ids/codes = false`, and
+`build --no-record` (no code, no index, so no split). `names = false` with
+`ids = false` is warned about, not refused. **A theme change reaches an
+existing bank only through `install --force`**, which is his call.
 
 ## The CLI
 
@@ -338,7 +337,7 @@ form, Print job, Runs, Scans, Progress, Seating, Settings (`VIEWS` in
 | dropping a student | `roster.set_dropped` |
 | the open list, the assessment | `availability.set_open`, `set_assessment` |
 | the form's wording | `form.payload_for`; fixed text `boilerplate.py` |
-| building | `runner.run`; a draft becoming a job folder, `printjob.py` |
+| building | `runner.run`; a draft becoming a job folder, `printjob.py`; the split, `split.split_folder` |
 | emailing a run's students | `mailing.plan`, `compose`, `send`; the script update, `provision.update_script` |
 | the gradebook export | `gradebook.produce` |
 

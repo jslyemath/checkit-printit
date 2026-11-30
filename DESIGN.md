@@ -6222,3 +6222,178 @@ it should, but it stopped the course.
    Filling a blank replaces nothing, so the first witness still stands;
    an entry that has a name keeps it. Its fake name was drawn when it
    was made and does not change.
+
+## 30. Students and keys as separate PDFs; keys several to a page (agreed 2026-11-30)
+
+His ask, 2026-11-30. By hand he likes the key inside the LaTeX file; for
+the app it makes more sense apart. So a built folder keeps `main.pdf` and
+everything it needs, **and** printit makes two more PDFs from it -- the
+student copies and the keys -- in the same folder. Only the keys PDF may
+put several keys on a page: 1 (as now), 2 (landscape, side by side) or 4
+(portrait). And the folder button is not the point: opening and printing
+the PDFs is. So a button for each PDF, and a setting to open the
+student copies and/or the keys in the computer's own PDF app as soon as
+a build finishes.
+
+### 30.1 What is there
+
+- `main.pdf` is every student's papers, then the spares, then the keys:
+  `key_copies` rounds, each in bank order and seed order
+  (`key_versions`), each round ended by `\preparefornextstudent`.
+- `main.pages` (section 14.11) is written by TeX and names every page
+  with a footer: its kind (`student`, `spare`, `key`), skill, seed and
+  `sheet` -- its place within its paper, so a two-page FCP key is two
+  lines, sheet 1 and sheet 2 (`Index.pages_of_paper`). Padding pages have
+  no line.
+- The card after a build has **Open PDF** (`main.pdf`) and **Folder**,
+  through `/api/print/reveal`, which takes a path from the page and
+  checks it is under the home. Prior assessments' run page has neither,
+  so once the card is dismissed nothing opens a run's files.
+- `pypdfium2` is already a dependency (Scans renders with it). It can
+  copy pages into a new PDF and place any page on a sheet at any scale
+  and position, as vectors (`FPDF_NewXObjectFromPage`). Tried
+  2026-11-30: four letter pages onto one letter sheet, one slot left
+  empty, the render sampled per slot -- right in all four. So **no new
+  dependency and no second TeX run.**
+
+### 30.2 The decisions
+
+1. **`main.pdf` does not change**, nor does anything that reads it.
+   Scans takes its reference marks off `main.pdf` and every footer code
+   names a page of it.
+2. **The student PDF is `main.pdf` up to the first key page, exactly.**
+   The same pages, so every footer code, page number and odd/even side is
+   what it was, and the padding between students for two-sided printing
+   comes along. With keys off it is all of `main.pdf`; it is written
+   anyway, so the button is always the same button.
+3. **The keys PDF at 1 per page is `main.pdf` from the first key page to
+   the end, exactly** -- what prints today. At 2 or 4 it is laid out
+   by 30.3, from the first round's key pages (each found by `main.pages`,
+   never by counting), and repeated once per `key_copies`: **that many
+   sets inside the file** (his answer), so printing it once gives what
+   the Print tab says, as `main.pdf` does. Each set starts on an odd page,
+   padded as `\preparefornextstudent` pads, so two-sided printing never
+   puts two sets on one sheet of paper.
+4. **Made from `main.pdf` and `main.pages` alone**, after a clean
+   compile, in one function that the build calls (`runner`, so the CLI
+   and the app get it the same way). A function of the folder, so it can
+   be run again on an old run or at another per-page setting without
+   rebuilding -- which matters, because a run with marks is never rebuilt
+   (principle 4).
+5. **Checked before it is kept**: student pages plus key pages equal
+   `main.pdf`'s; every key slot's source page is a `key` page in the
+   index; the sheets are the plan's. A split that fails is reported in a
+   sentence and leaves `main.pdf` untouched; it does not pass as a build
+   with no keys.
+6. **The old split files are removed before a new one is written**, as
+   `compile_pdf` does for `main.pdf`: an old `keys.pdf` beside a new
+   `main.pdf` is the RV-5 failure again. A file open in a viewer on
+   Windows cannot be removed; the build says to close it, as for
+   `main.pdf`. **This will happen** once a build opens its own PDFs: a
+   rebuild of the same run, with the PDF still open, refuses until it is
+   closed.
+7. **The per-page setting belongs to the job**: `[print] keys_per_page`,
+   1, 2 or 4, in the draft and in `publication.toml`. Absent is 1, so
+   every run written before reads as it built (principle 9).
+8. **Opening is by run, never by path.** One endpoint takes a run and
+   which file -- `students`, `keys`, `main`, or the folder -- finds the
+   folder from the record, and opens it with the one opener there is
+   (`os.startfile`, `open`, `xdg-open`, as `api_print_reveal` does now).
+   `/api/print/reveal`, which takes a path from the page, goes.
+9. **One set of buttons**, used by the card after a build and by the run
+   page in Prior assessments: **Students and Keys**, and the folder,
+   quieter than the two (his answer). `main.pdf` has no button of its
+   own; it is in the folder. A file that is not there (a run from before this, keys
+   off) has no button rather than a broken one.
+10. **Opening after a build is a setting of this computer**, not of a
+    course (his answer): it is about the PDF app, so one setting serves
+    every course. It lives in `settings.toml` in the home, the first file
+    of its kind, edited by line like every TOML here (principle 6), and is
+    shown in Settings under "This computer". Students and Keys, each on
+    or off, both off by default. It opens only after a clean compile and a
+    clean split. A file that will not open is a line on the card; the
+    build still succeeded.
+11. **The CLI**: `build --keys-per-page N` overrides the job, as `--ids`
+    does; `build` prints each file it wrote; `build --open students,keys`
+    opens them. And `checkit-printit split FOLDER [--keys-per-page N]`
+    makes the two from an existing folder -- for runs built before this,
+    and for changing the per-page choice after printing.
+
+### 30.3 Laying out keys several to a page
+
+A **slot** is one key page shrunk onto a sheet: two to a landscape sheet,
+side by side; four to a portrait one, two by two. Slots fill left to
+right, then top to bottom. Each page is scaled to fit its slot, keeping
+its proportions, and centred in it. The sheet is the source's own paper
+size, turned for 2.
+
+What is laid out is a list, fixed in order: skills in bank order, each
+skill's versions in seed order, each version's pages in order. A version
+is the run of key pages `main.pages` gives one (skill, seed); FCP's are
+two pages.
+
+The rules, most important first:
+
+1. **The order never changes.** Paper is not saved by moving a skill.
+2. **A version is never split across sheets if it fits on one.**
+3. **A skill is never split across sheets if it fits on one.** Its
+   versions are compared against each other, so they belong on one page.
+4. **A skill too big for a sheet spreads over as few sheets as it
+   can**: never more than its pages divided by the slots, rounded up. It
+   may start partway down a sheet when that costs it no extra sheet.
+5. **Then as few sheets as possible.** A skill that fits in what is left
+   of a sheet goes there.
+
+Rules 3 and 4 outrank rule 5 because he said so ("even more
+importantly"). The price, at 4 per page: skills of 3, 2 and 3 pages make
+three sheets, where splitting the middle one would make two.
+
+Worked, at 4 per page:
+
+- R1 with one version and R2 with three: one sheet.
+- A with two versions, then B with three: A is sheet 1; B does not fit in
+  the two slots left, so it starts sheet 2.
+- FCP, two versions of two pages: one sheet. Three versions: two sheets,
+  versions whole -- [v1 v2] [v3, and two slots for the next skill].
+- Five one-page versions of one skill: two sheets, the fewest possible.
+
+At 2 per page, a two-page FCP version is one sheet: its pages side by
+side, like an open booklet.
+
+**How**: the rules are an exact search, not a greedy fill -- the list
+is short and a sheet has at most four slots, so a dynamic program over
+"how many versions placed, how many slots used on the current sheet" is
+instant. It minimises, in order, the sheets each skill spreads beyond
+its least (rules 3 and 4), then the sheets in all (rule 5), with rules 1
+and 2 as walls. It is a pure function from the index to a list of
+sheets, each a list of slots holding a page number or nothing, and is
+tested on its own, before any PDF is involved.
+
+### 30.4 Order of work
+
+1. This section, agreed.
+2. The layout (30.3): the pure function and its tests -- every worked
+   example above, a version bigger than a sheet, more versions than
+   slots, and a check that rules 1 and 2 hold on random input.
+3. The split (30.2 items 2 to 6): writing the two PDFs; tests that render
+   the sheets and check what is in each slot; then on Demo, compiled for
+   real, page counts checked and the sheets looked at.
+4. `keys_per_page` through the draft, the job file and the publication;
+   the CLI's three changes.
+5. Opening: the endpoint by run, the one opener, the buttons on both
+   surfaces, the setting, opening after a build. Each button clicked on
+   Demo.
+6. The notes, the map, the roadmap.
+
+### 30.5 His answers (2026-11-30)
+
+- The open-after-build setting is for **this computer** (item 10).
+- `key_copies` is **that many sets inside the keys PDF** (item 3).
+- **Students and Keys** have buttons; `main.pdf` is reached through the
+  folder (item 9).
+- The files carry **the run's name in front**: in the folder
+  `Checkpoint A 2026-10-26`, they are `Checkpoint A 2026-10-26
+  students.pdf` and `Checkpoint A 2026-10-26 keys.pdf`, so a viewer's tab
+  and the print queue say which run each is. The name comes from the
+  folder, so a run moved or renamed by hand still splits under its own
+  name.

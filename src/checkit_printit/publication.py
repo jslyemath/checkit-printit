@@ -59,6 +59,9 @@ class Publication:
     # what to print
     keys: bool = True
     key_copies: int = 1
+    #: Keys to a page in the keys PDF (DESIGN 30): 1, 2 or 4. `main.pdf`
+    #: always has one; absent is 1, which is what every run before had.
+    keys_per_page: int = 1
     names: bool = True
 
     #: The student id field in the header -- the number on a named run,
@@ -300,6 +303,7 @@ def load(path):
         seating_path=either(raw.get("seating", {}).get("path", ""), "seating"),
         keys=bool(print_opts.get("keys", True)),
         key_copies=int(print_opts.get("key_copies", 1)),
+        keys_per_page=int(print_opts.get("keys_per_page", 1)),
         names=bool(print_opts.get("names", True)),
         # Both default true: a publication written before these existed
         # describes a run that had them, and reading it as "off" would
@@ -333,6 +337,11 @@ def load(path):
         raise PublicationError(f"{path}: bank path {pub.bank_path!r} does not exist.")
     if pub.keys and pub.key_copies < 1:
         raise PublicationError(f"{path}: key_copies must be at least 1 when keys are on.")
+    from .split import PER_PAGE
+    if pub.keys_per_page not in PER_PAGE:
+        raise PublicationError(
+            f"{path}: keys_per_page is {pub.keys_per_page}; keys can be "
+            f"laid out {', '.join(map(str, PER_PAGE))} to a page.")
     return pub
 
 
@@ -357,6 +366,7 @@ path = "seating.toml"
 [print]
 keys       = true   # answer keys after the student copies
 key_copies = 1
+keys_per_page = 1   # keys to a page in the keys PDF: 1, 2 or 4
 names      = true   # false prints a ruled blank instead of each name
 ids        = true   # the student id field in the header
 codes      = true   # the scanning code in the footer

@@ -55,6 +55,8 @@ DEFAULTS = {
     "date": "",
     "keys": True,
     "key_copies": 1,
+    #: Keys to a page in the keys PDF: 1, 2 or 4 (DESIGN 30).
+    "keys_per_page": 1,
     "names": True,
     "ids": True,
     "codes": True,
@@ -224,6 +226,12 @@ def _complete(draft):
         out["version_count"] = max(int(out["version_count"] or 0), 0)
     except (TypeError, ValueError):
         out["version_count"] = 0
+    # The view offers 1, 2 and 4 and nothing else; a hand-edited draft
+    # saying otherwise shows as 1 rather than breaking the tab, and the
+    # job file it builds from is checked strictly (`publication.load`).
+    from .split import PER_PAGE
+    if out["keys_per_page"] not in PER_PAGE:
+        out["keys_per_page"] = 1
     # A draft from before the filter existed is a run for everybody,
     # which is what every run was then.
     if out.get("who") not in WHO:
@@ -258,7 +266,7 @@ def _load_file(path):
 #: exclusions: those are what makes it *that* run, and copying them is
 #: how a fresh run comes out as a quiet duplicate of an old one.
 REUSED = ("default_when_missing", "append_for_everyone", "variants",
-          "keys", "key_copies", "names", "version_count")
+          "keys", "key_copies", "keys_per_page", "names", "version_count")
 
 
 def reuse(publication, draft):
@@ -352,6 +360,7 @@ def _draft_text(merged, name=None):
         f"date          = {_quote(merged['date'])}",
         f"keys          = {'true' if merged['keys'] else 'false'}",
         f"key_copies    = {int(merged['key_copies'])}",
+        f"keys_per_page = {int(merged['keys_per_page'])}",
         f"names         = {'true' if merged['names'] else 'false'}",
         # Never written until 2026-11-17, though `load_draft` read them
         # and `publication_text` wrote them -- so the app's two boxes
@@ -582,6 +591,7 @@ def publication_text(space, draft, course_name, semester="", professor=""):
         "[print]",
         f"keys       = {'true' if draft['keys'] else 'false'}",
         f"key_copies = {int(draft['key_copies'])}",
+        f"keys_per_page = {int(draft['keys_per_page'])}",
         f"names      = {'true' if draft['names'] else 'false'}",
         f"ids        = {'true' if draft['ids'] else 'false'}",
         f"codes      = {'true' if draft['codes'] else 'false'}",

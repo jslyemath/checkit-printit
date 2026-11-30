@@ -25,6 +25,7 @@ from . import record as record_mod
 from . import responses as responses_mod
 from . import roster as roster_mod
 from . import seating, theme
+from . import split as split_mod
 from .assemble import assemble, AssemblyError, FolderInUse
 from .bank import Bank, BankError
 from .compile import compile_pdf, CompileError
@@ -86,6 +87,11 @@ class BuildResult:
     record_error: str = ""
     pdf: str = ""
     compiled: bool = False
+    #: The student and keys PDFs made from `main.pdf` (DESIGN 30), a
+    #: `split.Split`; None when the build did not compile or was not
+    #: split, and then `split_note` says why.
+    split: object = None
+    split_note: str = ""
     preview: bool = False
     #: Override keys that matched nobody in the roster -- a mistyped id, or
     #: a student who has left since. Reported, never dropped.
@@ -151,7 +157,8 @@ def choose_run_seed(record, seed):
 
 def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
         replay=None, install_theme=True, ids=None, codes=None,
-        keep_record=True, only=None, replace=False, rebuilt=False):
+        keep_record=True, only=None, replace=False, rebuilt=False,
+        keys_per_page=None):
     """Build a class set. Returns a BuildResult; raises BuildError.
 
     `preview` writes nothing at all -- no folder, no theme, no record -- and
@@ -172,6 +179,16 @@ def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
             publication,
             ids=publication.ids if ids is None else bool(ids),
             codes=publication.codes if codes is None else bool(codes))
+
+    # Likewise keys to a page: it changes only the keys PDF, never what
+    # is drawn or recorded, so one build may differ from the file.
+    if keys_per_page is not None:
+        try:
+            split_mod.check_per_page(keys_per_page)
+        except split_mod.SplitError as exc:
+            raise BuildError(str(exc)) from None
+        publication = dataclasses.replace(publication,
+                                          keys_per_page=keys_per_page)
 
     # Likewise `only`: None is "whatever the file says". An empty
     # sequence is not a way to say "nobody" here -- a command line
@@ -428,7 +445,30 @@ def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
         result.compiled = True
     except CompileError as exc:
         raise BuildError(str(exc)) from None
+    _split(publication, result)
     return result
+
+
+def _split(publication, result):
+    """The student and keys PDFs, beside `main.pdf` (DESIGN 30).
+
+    A build with no run number -- no course, or `--no-record` -- writes
+    no page index, so nothing says which pages are keys; that is an
+    ordinary build and gets a note, not a failure. Any other split that
+    fails fails the build, in a sentence that says `main.pdf` is whole:
+    a build that quietly had no keys PDF is the kind found at the copier.
+    """
+    if result.run_id is None:
+        result.split_note = ("not split into student and key PDFs: a build "
+                             "with no print record has no page index.")
+        return
+    try:
+        result.split = split_mod.split_folder(result.out,
+                                              publication.keys_per_page)
+    except split_mod.SplitError as exc:
+        raise BuildError(
+            f"main.pdf was built and is complete ({result.pdf}), but it "
+            f"could not be split into student and key PDFs: {exc}") from None
 
 
 def _record(publication, result):
