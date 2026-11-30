@@ -398,6 +398,7 @@ class TestAnUnwrittenRecordFailsTheBuild:
             out, pdf = "out", "out/main.pdf"
             record_error = "the disk is full"
             record_path, recorded, unnamed = "record.db", 0, 0
+            split, split_note = None, ""
             replay_notes, replay_papers = [], 0
             theme_declared, theme_installed = False, ""
 

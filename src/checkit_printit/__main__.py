@@ -25,6 +25,8 @@ from . import vault as vault_mod
 from . import manifest as manifest_mod
 from . import provision as provision_mod
 from . import runner
+from . import split as split_mod
+from . import openfile
 from .assemble import assemble, AssemblyError, FolderInUse
 from .bank import Bank, BankError
 from .compile import compile_pdf, CompileError
@@ -1003,6 +1005,58 @@ def import_csv(csv_path, out):
     click.echo("Read it before printing from it.")
 
 
+def _echo_split(made, note=""):
+    """Each file the split wrote, or why there was no split."""
+    if made is None:
+        if note:
+            click.echo(f"     {note}")
+        return
+    click.echo(f"     students: {made.students}")
+    if made.keys:
+        per = ("one to a page" if made.per_page == 1
+               else f"{made.per_page} to a page")
+        click.echo(f"     keys:     {made.keys} ({per}, {made.key_sheets} "
+                   f"page(s), {made.sets} set(s))")
+
+
+def _open_files(made, which):
+    """`--open`: each file asked for, if this build made it. Asked for
+    and not made (keys off) is said, not skipped."""
+    for name in which:
+        path = getattr(made, name, None) if made else None
+        if not path:
+            click.echo(f"     nothing to open for {name}: this build made "
+                       f"no {name} PDF.")
+            continue
+        try:
+            openfile.open_path(path)
+        except openfile.OpenError as exc:
+            raise click.ClickException(str(exc))
+
+
+@main.command(name="split")
+@click.argument("folder", type=click.Path(exists=True, file_okay=False))
+@click.option("--keys-per-page", type=click.Choice(["1", "2", "4"]),
+              default="1", show_default=True,
+              help="Keys to a page in the keys PDF.")
+@click.option("--open", "open_files", multiple=True,
+              type=click.Choice(split_mod.FILES),
+              help="Open the student PDF or the keys PDF once written.")
+def split_cmd(folder, keys_per_page, open_files):
+    """Make the student and keys PDFs from a built run's folder.
+
+    From its main.pdf and main.pages, without building again -- for a run
+    built before these existed, or to lay the keys out another way after
+    the papers are printed. main.pdf is not changed.
+    """
+    try:
+        made = split_mod.split_folder(folder, int(keys_per_page))
+    except split_mod.SplitError as exc:
+        raise click.ClickException(str(exc))
+    _echo_split(made)
+    _open_files(made, open_files)
+
+
 @main.command()
 @click.option("-p", "--publication", "pub_path", default="publication.toml",
               type=click.Path(exists=True), help="The run's settings.")
@@ -1043,15 +1097,25 @@ def import_csv(csv_path, out):
                    "is for a throwaway build: nothing is written to the "
                    "record, and the papers carry no scanning code, because "
                    "there would be nothing to look one up in.")
+@click.option("--keys-per-page", type=click.Choice(["1", "2", "4"]),
+              default=None,
+              help="Keys to a page in the keys PDF. Overrides the "
+                   "publication for this build only.")
+@click.option("--open", "open_files", multiple=True,
+              type=click.Choice(split_mod.FILES),
+              help="Open the student PDF or the keys PDF in this computer's "
+                   "PDF app once it is built. Repeatable.")
 def build(pub_path, out, do_compile, seed, preview, replay, ids, codes,
-          only, replace, rebuilt, keep_record):
+          only, replace, rebuilt, keep_record, keys_per_page, open_files):
     """Assemble the class set, and compile it."""
     try:
         result = runner.run(pub_path, out=out, do_compile=do_compile,
                             seed=seed, preview=preview, replay=replay,
                             ids=ids, codes=codes, keep_record=keep_record,
                             only=only, replace=replace,
-                            rebuilt=rebuilt)
+                            rebuilt=rebuilt,
+                            keys_per_page=(int(keys_per_page)
+                                           if keys_per_page else None))
     except FolderInUse as exc:
         raise click.ClickException(str(exc))
     except runner.BuildError as exc:
@@ -1087,6 +1151,8 @@ def build(pub_path, out, do_compile, seed, preview, replay, ids, codes,
                    f"cd {result.out} && pdflatex main.tex")
     else:
         click.echo(f"\nPDF: {result.pdf}")
+        _echo_split(result.split, result.split_note)
+        _open_files(result.split, open_files)
     if result.record_error:
         # Last, and an error, not a line among the others. The record is
         # the only account of who was handed which paper; a build that

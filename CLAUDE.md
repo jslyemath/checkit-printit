@@ -44,13 +44,13 @@ Everything with a name in it is outside every repo, under
 | `courses/<name>/` | the course: `course.toml roster.toml seating.toml room.json availability.toml form.toml gradebook.toml job.toml record.db secrets/ scans/` |
 | `courses/<name>/jobs/<title> <date>/` | a **job**: `publication.toml` and little else. Found again by `printjob.find_job`, which also reads the old shared `jobs/` -- only a job naming this course or none (DESIGN 27) |
 | `<course>/<title> <date>/` | a **run**: `main.pdf main.tex manifest.toml main.pages compile.log`, a folder per skill, and `<run> students.pdf` / `<run> keys.pdf`, cut from `main.pdf` by `split.py` (DESIGN 30) |
+| `settings.toml` | **this computer's** settings, every course's: which PDFs open after a build (`computer.py`) |
 | `vaults/<course>.json` | the pseudonym table. A **sibling** of `courses/`, so masking a course folder cannot reach it. No recovery key, on purpose |
 | `name-guard.toml` | what the name guard lets through: invented courses, words cleared by him, files of common names. Real words, so never committed |
 
-"Open the folder" means the run, not the job; opening the job looks like a
-failed build. One course folder may be one course or two sections; nothing
-derives it from the course code. A job names its course with `[course]
-folder = "..."` (`folder`, not `name` -- `name` is the printed header).
+"The folder" is the run's, never the job's: the job's looks like a failed
+build. A course folder may be one course or two sections; nothing derives
+it from the code. A job names its course with `[course] folder` (not `name`).
 
 **Three records, not substitutes for one another:**
 
@@ -104,7 +104,8 @@ existing bank only through `install --force`**, which is his call.
 |---|---|
 | `init [dir] -b BANK` | scaffold one print job |
 | `install -b BANK [--force]` | put the theme into a bank |
-| `build` | `-p`, `-o`, `--compile/--no-compile`, `--seed N`, `--preview`, `--replay DIR`, `--ids/--no-ids`, `--codes/--no-codes`, `--only KEY`, `--replace`, `--rebuilt`, `--record/--no-record` |
+| `build` | `-p`, `-o`, `--compile/--no-compile`, `--seed N`, `--preview`, `--replay DIR`, `--ids/--no-ids`, `--codes/--no-codes`, `--only KEY`, `--replace`, `--rebuilt`, `--record/--no-record`, `--keys-per-page N`, `--open students/keys` |
+| `split DIR` | `--keys-per-page N`, `--open`. The student and keys PDFs from a built run, without building |
 | `import FILE -o OUT` | the retired Control Center CSV; superseded by `roster import` |
 | `course init NAME` | `-b BANK`, `--adopt JOBDIR` |
 | `roster import FILE` | `-o`, `--section`, `--covers`, `-s`, `--dry-run` |
@@ -337,7 +338,7 @@ form, Print job, Runs, Scans, Progress, Seating, Settings (`VIEWS` in
 | dropping a student | `roster.set_dropped` |
 | the open list, the assessment | `availability.set_open`, `set_assessment` |
 | the form's wording | `form.payload_for`; fixed text `boilerplate.py` |
-| building | `runner.run`; a draft becoming a job folder, `printjob.py`; the split, `split.split_folder` |
+| building | `runner.run`; a draft becoming a job folder, `printjob.py`; the split, `split.split_folder`; opening a file, `openfile.open_path` |
 | emailing a run's students | `mailing.plan`, `compose`, `send`; the script update, `provision.update_script` |
 | the gradebook export | `gradebook.produce` |
 

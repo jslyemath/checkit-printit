@@ -558,3 +558,105 @@ class TestTheBuildSplits:
     def test_keys_off_is_a_student_pdf_alone(self, course):
         result = self.build(course, draft={"keys": False})
         assert result.split.keys is None and os.path.isfile(result.split.students)
+
+
+# ------------------------------------------------------------------ CLI --
+
+class TestTheCommand:
+    def run(self, *args):
+        from click.testing import CliRunner
+        from checkit_printit.__main__ import main
+        return CliRunner().invoke(main, list(args), catch_exceptions=False)
+
+    def test_split_makes_both_from_a_folder(self, tmp_path):
+        run = make_run(tmp_path, RUN, total=16)
+        got = self.run("split", str(run), "--keys-per-page", "4")
+        assert got.exit_code == 0, got.output
+        assert "students:" in got.output and "4 to a page, 3 page(s), 2 set(s)" in got.output
+        assert len(read(run / "Checkpoint A 2026-10-26 keys.pdf", 4)) == 3
+
+    def test_split_refuses_in_a_sentence(self, tmp_path):
+        run = make_run(tmp_path, RUN, total=16)
+        (run / "main.pages").unlink()
+        got = self.run("split", str(run))
+        assert got.exit_code != 0 and "no page index" in got.output
+
+    def test_open_hands_each_file_to_the_opener(self, tmp_path, monkeypatch):
+        from checkit_printit import openfile
+        opened = []
+        monkeypatch.setattr(openfile, "open_path", opened.append)
+        run = make_run(tmp_path, RUN, total=16)
+        got = self.run("split", str(run), "--open", "keys", "--open", "students")
+        assert got.exit_code == 0, got.output
+        assert [os.path.basename(p) for p in opened] == [
+            "Checkpoint A 2026-10-26 keys.pdf",
+            "Checkpoint A 2026-10-26 students.pdf"]
+
+    def test_open_keys_when_there_are_none_says_so(self, tmp_path, monkeypatch):
+        from checkit_printit import openfile
+        monkeypatch.setattr(openfile, "open_path", lambda p: None)
+        run = make_run(tmp_path, RUN[:5], total=6)
+        got = self.run("split", str(run), "--open", "keys")
+        assert "nothing to open for keys" in got.output
+
+
+# ------------------------------------------------- this computer's setting --
+
+from checkit_printit import computer
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("CHECKIT_PRINTIT_HOME", str(tmp_path))
+    return tmp_path
+
+
+class TestThisComputer:
+    def test_no_file_is_every_setting_off(self, home):
+        assert computer.load() == {"open_after_build": []}
+
+    def test_set_and_read_back(self, home):
+        computer.set_open_after_build(["keys", "students"])
+        assert computer.load() == {"open_after_build": ["students", "keys"]}
+        assert (home / "settings.toml").is_file()
+
+    def test_a_comment_he_wrote_is_kept(self, home):
+        """Edited by line, never dumped (principle 6)."""
+        computer.set_open_after_build(["keys"])
+        path = home / "settings.toml"
+        path.write_text("# mine, keep it\n" + path.read_text(encoding="utf-8"),
+                        encoding="utf-8")
+        computer.set_open_after_build([])
+        text = path.read_text(encoding="utf-8")
+        assert "# mine, keep it" in text and "open = []" in text
+        assert computer.load() == {"open_after_build": []}
+
+    def test_a_file_without_the_section_gets_it(self, home):
+        (home / "settings.toml").write_text("# nothing yet\n", encoding="utf-8")
+        computer.set_open_after_build(["students"])
+        assert computer.load() == {"open_after_build": ["students"]}
+
+    def test_a_name_it_does_not_know_is_refused_both_ways(self, home):
+        with pytest.raises(computer.SettingsError, match="'main'"):
+            computer.set_open_after_build(["main"])
+        (home / "settings.toml").write_text(
+            '[after_build]\nopen = ["keyz"]\n', encoding="utf-8")
+        with pytest.raises(computer.SettingsError, match="keyz"):
+            computer.load()
+
+
+class TestTheOpener:
+    def test_windows_hands_it_to_startfile(self, tmp_path, monkeypatch):
+        from checkit_printit import openfile
+        got = []
+        monkeypatch.setattr(openfile.sys, "platform", "win32")
+        monkeypatch.setattr(openfile.os, "startfile", got.append, raising=False)
+        target = tmp_path / "a.pdf"
+        target.write_bytes(b"%PDF")
+        openfile.open_path(str(target))
+        assert got == [str(target)]
+
+    def test_a_file_that_is_gone(self, tmp_path):
+        from checkit_printit import openfile
+        with pytest.raises(openfile.OpenError, match="not there any more"):
+            openfile.open_path(str(tmp_path / "gone.pdf"))
