@@ -232,8 +232,30 @@ def publication_skills(publication, bank):
     return bank.slugs()
 
 
-def build_handouts(roster, chart, publication, seeds):
+def in_bank_order(papers, order):
+    """A paper's (skill, seed) pairs in the order of bank.xml (DESIGN 28).
+
+    `order` is the bank's slugs, `Bank.slugs()`. Every skill that reaches
+    here has a seed, so it is in the bank; one missing from `order` means
+    the caller passed the wrong list, and is refused rather than put last.
+    The sort is stable, so pairs of one skill keep the order they came in.
+    """
+    rank = {slug: i for i, slug in enumerate(order)}
+    stray = sorted({slug for slug, _ in papers if slug not in rank})
+    if stray:
+        raise AssemblyError(
+            f"{', '.join(stray)} is on a paper but not in the bank's order "
+            f"({', '.join(order) or 'empty'}), so the paper cannot be put "
+            f"in bank order.")
+    return sorted(papers, key=lambda p: rank[p[0]])
+
+
+def build_handouts(roster, chart, publication, seeds, *, order):
     """Students in seating order, each with their versions resolved.
+
+    `order` is the bank's slugs: each student's skills print in it, not in
+    the order they were collected (DESIGN 28). Required, so a caller
+    cannot leave it out and get the old order.
 
     Dropped students are not students in a run. `assemble` filters them
     too, and this is the deliberate second copy: this is the function
@@ -288,6 +310,7 @@ def build_handouts(roster, chart, publication, seeds):
                     f"not in the bank."
                 )
             versions.append((slug, seed))
+        versions = in_bank_order(versions, order)
         handouts.append(Handout(
             sid=student.sid,
             version=version,
@@ -316,8 +339,9 @@ def wrapped(letter, chart, count):
     return versions[versions.index(letter) % count]
 
 
-def build_spares(publication, seeds, versions, rng):
-    """`[[spare]]`: unnamed papers, each made by the student rule.
+def build_spares(publication, seeds, versions, rng, *, order):
+    """`[[spare]]`: unnamed papers, each made by the student rule, and
+    stacked in the bank's `order` like a student's (DESIGN 28).
 
     A spare with no skills of its own is a student who did not answer, so
     it gets the no-choice default; then Add for everyone, less its own
@@ -354,7 +378,8 @@ def build_spares(publication, seeds, versions, rng):
                     f"spare {n} is version {version!r}, which this run drew "
                     f"no papers for.")
             papers.append((slug, seed))
-        out.append(Handout(name="", section="", versions=papers,
+        out.append(Handout(name="", section="",
+                           versions=in_bank_order(papers, order),
                            blank_name=True, version=version))
     return out
 
@@ -615,8 +640,9 @@ def key_versions(handouts, extras, bank):
     without hunting.
     """
     used = {v for h in list(handouts) + list(extras) for v in h.versions}
-    order = {slug: i for i, slug in enumerate(bank.slugs())}
-    return sorted(used, key=lambda v: (order.get(v[0], 10**6), v[1]))
+    # By seed first, then the one bank-order rule; the sort is stable, so
+    # within a skill the seeds stay ascending.
+    return in_bank_order(sorted(used, key=lambda v: v[1]), bank.slugs())
 
 
 def check_flat_pins(publication, roster):
@@ -747,12 +773,16 @@ def assemble(publication, roster, chart, out_dir, theme, rng=None,
     needed |= spare_skills(publication)
     seeds = choose_seeds(bank, versions, publication, rng, needed=needed)
 
-    handouts, unseated = build_handouts(roster, chart, publication, seeds)
+    order = bank.slugs()
+    handouts, unseated = build_handouts(roster, chart, publication, seeds,
+                                        order=order)
     # Old extras first, so a run written with them draws as it did; a run
-    # has one or the other, since the app writes only `[[spare]]`.
+    # has one or the other, since the app writes only `[[spare]]`. An
+    # extra is one skill, so it has no order to keep.
     extras = build_extras(publication, seeds, versions, rng)
     if publication.spares:
-        extras = extras + build_spares(publication, seeds, versions, rng)
+        extras = extras + build_spares(publication, seeds, versions, rng,
+                                       order=order)
     # Before the dry-run return, so a preview that passes and a build that
     # refuses is not a thing that can happen.
     check_variants_chosen(bank, publication, handouts, extras)

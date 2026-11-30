@@ -106,7 +106,7 @@ class TestWhoseAnswersCount:
         skills, _ = papers(build(course, import_from="",
                                  append_for_everyone=["AD"],
                                  overrides={"806004": ["SU"]}))
-        assert skills["Kath Johnson"] == ["SU", "AD"]
+        assert skills["Kath Johnson"] == ["AD", "SU"], "bank order"
         assert skills["Ada Lovelace"] == ["AD"]
 
     def test_a_date_counts_that_date_s_answers_and_no_other(self, course):
@@ -223,14 +223,14 @@ class TestSpares:
             (v, s) for v in "ABCD" for s in ("AD", "SU"))}
         import random
         return assemble_mod.build_spares(pub, seeds, ["A", "B", "C", "D"],
-                                         random.Random(1))
+                                         random.Random(1), order=["AD", "SU"])
 
     def test_one_with_no_skills_is_a_student_who_did_not_answer(self):
         out = self._spares(spares=(pub_mod.Spare(),),
                            import_from=RUN_DATE,
                            default_when_missing=("SU",),
                            append_for_everyone=("AD",))
-        assert [s for s, _ in out[0].versions] == ["SU", "AD"]
+        assert [s for s, _ in out[0].versions] == ["AD", "SU"], "bank order"
 
     def test_its_own_skills_and_exclusions(self):
         out = self._spares(spares=(pub_mod.Spare(skills=("SU",),
@@ -258,6 +258,66 @@ class TestSpares:
                        version_count=2,
                        spares=[printjob.spare(version="D")])
         assert ("D", "AD") in result.report["seeds"]
+
+
+class TestABankOrderStack:
+    """DESIGN 28: a paper's skills print in the order of bank.xml.
+
+    They used to print in the order they were collected: a student's own
+    skills, then each Add-for-everyone skill on the end. So R1 and R2,
+    added for everyone, came after whatever the student chose. The bank
+    fixture's order is AD, then SU.
+    """
+
+    def stack(self, course, name):
+        """The skills of one student's block in `main.tex`, in print order.
+
+        Read from the file the build wrote, not from the report, because
+        the file is what prints.
+        """
+        import glob
+        import re
+        [main] = glob.glob(os.path.join(str(course), "out", "**", "main.tex"),
+                           recursive=True)
+        with open(main, encoding="utf-8") as f:
+            text = f.read()
+        block = text.split("\\setname{" + name + "}")[1].split(
+            "\\preparefornextstudent")[0]
+        return [ref.split("/")[0]
+                for ref in re.findall(r"\\skillpage\{([^}]+)\}", block)]
+
+    def test_add_for_everyone_takes_its_place_in_the_bank(self, course):
+        """The case he saw: the student's own skill, then one for all."""
+        skills, _ = papers(build(course, import_from=RUN_DATE,
+                                 append_for_everyone=["AD"]))
+        assert skills["Ada Lovelace"] == ["AD", "SU"]
+        assert self.stack(course, "Ada Lovelace") == ["AD", "SU"]
+
+    def test_a_student_s_own_order_does_not_count(self, course):
+        """An override written SU, AD still prints AD, SU."""
+        skills, _ = papers(build(course, import_from="",
+                                 overrides={"806004": ["SU", "AD"]}))
+        assert skills["Kath Johnson"] == ["AD", "SU"]
+        assert self.stack(course, "Kath Johnson") == ["AD", "SU"]
+
+    def test_a_spare_too(self):
+        pub = pub_mod.Publication(spares=(pub_mod.Spare(skills=("SU", "AD")),),
+                                  import_from="")
+        seeds = {(v, s): 400 + i for i, (v, s) in enumerate(
+            (v, s) for v in "AB" for s in ("AD", "SU"))}
+        import random
+        [out] = assemble_mod.build_spares(pub, seeds, ["A", "B"],
+                                          random.Random(1),
+                                          order=["AD", "SU"])
+        assert [s for s, _ in out.versions] == ["AD", "SU"]
+
+    def test_the_order_must_be_given(self):
+        """Required, so a new caller cannot quietly get the old order."""
+        with pytest.raises(TypeError, match="order"):
+            assemble_mod.build_handouts(Roster([]), None,
+                                        pub_mod.Publication(), {})
+        with pytest.raises(TypeError, match="order"):
+            assemble_mod.build_spares(pub_mod.Publication(), {}, ["A"], None)
 
 
 class TestTheVersionCount:

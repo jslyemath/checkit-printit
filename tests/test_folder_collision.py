@@ -62,7 +62,7 @@ THREE = lambda: students(("Ada", "001", ["AD", "SU"]),
 def handouts_for(roster, publication=None):
     seeds = {("A", "AD"): 401, ("A", "SU"): 402}
     got, _ = assemble_mod.build_handouts(
-        roster, None, publication or Pub(), seeds)
+        roster, None, publication or Pub(), seeds, order=["AD", "SU"])
     return got
 
 
@@ -80,9 +80,11 @@ class TestPapersOf:
         rebuild, not a different run. If the seed counted, every
         rebuild without `--seed` would be refused."""
         a = assemble_mod.build_handouts(
-            THREE(), None, Pub(), {("A", "AD"): 1, ("A", "SU"): 2})[0]
+            THREE(), None, Pub(), {("A", "AD"): 1, ("A", "SU"): 2},
+            order=["AD", "SU"])[0]
         b = assemble_mod.build_handouts(
-            THREE(), None, Pub(), {("A", "AD"): 9, ("A", "SU"): 8})[0]
+            THREE(), None, Pub(), {("A", "AD"): 9, ("A", "SU"): 8},
+            order=["AD", "SU"])[0]
         assert assemble_mod.papers_of(a) == assemble_mod.papers_of(b)
 
     def test_a_paper_with_no_student_is_not_in_it(self):

@@ -6147,3 +6147,38 @@ their own `roster.toml`, and name no course.
    subfolder, and `jobs` joins `secrets` and `scans` in `NEVER_COPY`
    with its reason, so the report says why rather than calling it
    unclassified. It never copied the shared folder either.
+
+## 28. A paper's skills print in bank order (2026-11-29)
+
+### What was wrong
+
+A student's stack printed its skills in the order they were collected,
+not the bank's. `roster.paper_skills` builds the list as its own skills
+(an answer or an override, in the order they were written), then the
+no-choice default, then each Add-for-everyone skill appended to the
+end. Nothing put that list in order afterwards. So R1 and R2, added for
+everyone, came after the skills a student chose, and a student who chose
+in a different order than the bank got a different stack from their
+neighbour. Only the answer keys were ordered (`key_versions`, section 8).
+
+It was an oversight, never a decision: no section here says a paper
+keeps the order it was asked for.
+
+### The decision
+
+**Every paper -- a student's, a spare's, an old extra's -- prints its
+skills in the order of `bank.xml`.** His ruling, 2026-11-29: "The order
+should always be dictated by the order of the bank."
+
+1. The order is applied where a paper is made: `build_handouts` and
+   `build_spares` sort what they put on the paper. Everything after reads
+   `Handout.versions` -- `main.tex`, the page index, the record, the
+   report -- so it all follows, and nothing downstream sorts again.
+2. Both take the bank's order as a required argument, so a new caller
+   cannot forget it and get the old behaviour quietly (principle 3).
+3. Which skills a paper carries does not change, and neither does the
+   draw: seeds are drawn per skill in bank order already (`choose_seeds`),
+   so a run seed deals the same papers, now stacked in bank order.
+4. A run rebuilt from an old job prints in bank order too. Runs with
+   marks are never rebuilt, and a rebuild writes its own page index, so
+   no scanned page is read against the wrong order.

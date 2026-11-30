@@ -188,7 +188,9 @@ class TestTheOrderTheyCompose:
     def test_append_for_everyone_still_composes_on_top(self, job, tmp_path):
         result = job(tmp_path, overrides={"806001": ["SU"]},
                      append_for_everyone=["AD"])
-        assert self._pages(result)["Ada Lovelace"] == ["SU", "AD"]
+        # Both, and stacked in bank order (AD, SU), not collected order
+        # (DESIGN 28).
+        assert self._pages(result)["Ada Lovelace"] == ["AD", "SU"]
 
     def test_the_same_mode_ignores_an_override_by_not_carrying_it(
             self, job, tmp_path):

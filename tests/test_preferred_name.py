@@ -216,7 +216,8 @@ class TestAnImportDoesNotInventOne:
 class TestItReachesThePaper:
     def _handouts(self, student, chart=None):
         seeds = {("A", "AD"): 401, ("B", "AD"): 402}
-        return assemble.build_handouts(Roster([student]), chart, Pub(), seeds)[0]
+        return assemble.build_handouts(Roster([student]), chart, Pub(), seeds,
+                                      order=["AD", "SU"])[0]
 
     def test_the_handout_carries_the_printed_name(self):
         s = Student(name="Augusta Lovelace", skills=["AD"], sid="806001",
@@ -242,7 +243,8 @@ class TestItReachesThePaper:
         class Anon(Pub):
             names = False
         seeds = {("A", "AD"): 401}
-        handouts = assemble.build_handouts(Roster([s]), None, Anon(), seeds)[0]
+        handouts = assemble.build_handouts(Roster([s]), None, Anon(), seeds,
+                                           order=["AD", "SU"])[0]
         tex = assemble.main_tex(Anon(), handouts, [], None)
         assert r"\setname{Blank}" in tex
         assert "Ada" not in tex
@@ -423,7 +425,8 @@ class TestTheCollisionWarningLooksAtThePaper:
         class P(Pub):
             student_versions = pinned
         seeds = {("A", "AD"): 401, ("B", "AD"): 402}
-        handouts, _ = assemble.build_handouts(people, chart, P(), seeds)
+        handouts, _ = assemble.build_handouts(people, chart, P(), seeds,
+                                             order=["AD", "SU"])
         return assemble.printed_collisions(chart, people, handouts)
 
     def test_alternating_seats_do_not_collide(self):
@@ -462,7 +465,8 @@ class TestTheCollisionWarningLooksAtThePaper:
         class P(Pub):
             student_versions = {"806001": "B"}
         seeds = {("A", "AD"): 401, ("B", "AD"): 402}
-        handouts, unseated = assemble.build_handouts(people, chart, P(), seeds)
+        handouts, unseated = assemble.build_handouts(people, chart, P(), seeds,
+                                             order=["AD", "SU"])
         report = assemble._report_dict(handouts, [], None, [("AD", 402)],
                                        unseated, chart, {}, {}, people, P())
         assert len(report["collisions"]) == 1
@@ -487,7 +491,8 @@ class TestTheCollisionWarningLooksAtThePaper:
         class P(Pub):
             student_versions = {"806001": "B"}                 # onto B
         seeds = {("A", "AD"): 401, ("B", "AD"): 402}
-        handouts, _ = assemble.build_handouts(people, chart, P(), seeds)
+        handouts, _ = assemble.build_handouts(people, chart, P(), seeds,
+                                             order=["AD", "SU"])
         found = assemble.printed_collisions(chart, people, handouts)
         assert len(found) == 1, (
             "the seated student holds B and so does their neighbour; reading "
@@ -506,14 +511,16 @@ class TestTheCollisionWarningLooksAtThePaper:
         class P(Pub):
             student_versions = {"806001": "B"}
         seeds = {("A", "AD"): 401, ("B", "AD"): 402}
-        handouts, _ = assemble.build_handouts(people, chart, P(), seeds)
+        handouts, _ = assemble.build_handouts(people, chart, P(), seeds,
+                                             order=["AD", "SU"])
         assert len(assemble.printed_collisions(chart, people, handouts)) == 1
 
     def test_an_unseated_student_is_not_a_collision(self):
         people = Roster([Student(name="Ada Lovelace", skills=["AD"], sid="806001")])
         chart = chart_of("Grace Hopper", "Someone Else")
         seeds = {("A", "AD"): 401, ("B", "AD"): 402}
-        handouts, _ = assemble.build_handouts(people, chart, Pub(), seeds)
+        handouts, _ = assemble.build_handouts(people, chart, Pub(), seeds,
+                                             order=["AD", "SU"])
         assert assemble.printed_collisions(chart, people, handouts) == []
 
     def test_different_tables_are_never_adjacent(self):
@@ -526,5 +533,6 @@ class TestTheCollisionWarningLooksAtThePaper:
                    seating_mod.Seat(name="Grace Hopper", group=1, version="A")],
             versions=("A", "B"))
         seeds = {("A", "AD"): 401, ("B", "AD"): 402}
-        handouts, _ = assemble.build_handouts(people, chart, Pub(), seeds)
+        handouts, _ = assemble.build_handouts(people, chart, Pub(), seeds,
+                                             order=["AD", "SU"])
         assert assemble.printed_collisions(chart, people, handouts) == []

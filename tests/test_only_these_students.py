@@ -126,7 +126,8 @@ class TestBuildHandoutsFilters:
         class P(Pub):
             only_students = ("002",)
         handouts, _ = assemble_mod.build_handouts(
-            THREE(), self.seated("Ada", "Bo", "Cy"), P(), {("A", "AD"): 401})
+            THREE(), self.seated("Ada", "Bo", "Cy"), P(), {("A", "AD"): 401},
+            order=["AD", "SU"])
         assert [h.name for h in handouts] == ["Bo"]
 
     def test_a_plain_list_is_filtered_too(self):
@@ -139,13 +140,13 @@ class TestBuildHandoutsFilters:
             only_students = ("002",)
         handouts, _ = assemble_mod.build_handouts(
             list(THREE()), self.seated("Ada", "Bo", "Cy"), P(),
-            {("A", "AD"): 401})
+            {("A", "AD"): 401}, order=["AD", "SU"])
         assert [h.name for h in handouts] == ["Bo"]
 
     def test_none_still_prints_everyone(self):
         handouts, _ = assemble_mod.build_handouts(
             THREE(), self.seated("Ada", "Bo", "Cy"), Pub(),
-            {("A", "AD"): 401})
+            {("A", "AD"): 401}, order=["AD", "SU"])
         assert [h.name for h in handouts] == ["Ada", "Bo", "Cy"]
 
     def test_a_dropped_student_is_not_printed_even_when_named(self):
@@ -158,7 +159,8 @@ class TestBuildHandoutsFilters:
         class P(Pub):
             only_students = ("002",)
         handouts, _ = assemble_mod.build_handouts(
-            roster, self.seated("Ada", "Cy"), P(), {("A", "AD"): 401})
+            roster, self.seated("Ada", "Cy"), P(), {("A", "AD"): 401},
+            order=["AD", "SU"])
         assert handouts == []
 
 

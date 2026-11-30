@@ -455,7 +455,8 @@ class TestThePinnedVersionIsUsed:
             only_students = None
         seeds = {("A", "AD"): 401, ("B", "AD"): 402}
         # build_handouts returns (handouts, unseated).
-        return build_handouts(Roster([student]), chart, Pub(), seeds)[0]
+        return build_handouts(Roster([student]), chart, Pub(), seeds,
+                              order=["AD", "SU"])[0]
 
     def test_with_no_override_the_seat_decides(self):
         handouts = self._handouts({}, seat_version="A")

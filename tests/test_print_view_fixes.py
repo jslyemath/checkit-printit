@@ -112,7 +112,8 @@ class TestTheWrongFaultWasReported:
         with pytest.raises(assemble_mod.AssemblyError,
                            match="pinned to version 'E'"):
             assemble_mod.build_handouts(people, chart, Pub(),
-                                        {("A", "AD"): 401, ("B", "AD"): 402})
+                                        {("A", "AD"): 401, ("B", "AD"): 402},
+                                        order=["AD", "SU"])
 
 
 class TestOpeningTheFolder:

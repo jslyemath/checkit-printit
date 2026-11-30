@@ -472,7 +472,8 @@ class TestAssembly:
             assemble_mod.Bank(bank_dir), ["A", "B"], publication,
             random.Random(1))
         handouts, unseated = assemble_mod.build_handouts(
-            people, chart_for(tmp_path, ["Ada"]), publication, seeds)
+            people, chart_for(tmp_path, ["Ada"]), publication, seeds,
+            order=assemble_mod.Bank(bank_dir).slugs())
         assert [h.name for h in handouts] == ["Ada"]
         assert [s.display for s in unseated] == []
 
