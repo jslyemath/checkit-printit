@@ -6182,3 +6182,43 @@ should always be dictated by the order of the bank."
 4. A run rebuilt from an old job prints in bank order too. Runs with
    marks are never rebuilt, and a rebuild writes its own page index, so
    no scanned page is read against the wrong order.
+
+## 29. A seat's name is somebody the vault already knows (2026-11-29)
+
+### What was wrong
+
+A seating chart holds bare names, so `privacy.saw_names` could only
+look a seat up by name (`Vault.resolve({"full": ...})`). The vault's
+name key is built from the **first** name and surname it was taught
+for that person, and `_absorb` never replaces it (the first witness is
+as good as the second). So when the name the vault learned for a
+student is not the name the roster now gives -- a student renamed
+mid-term, or an entry with **no name at all** -- the roster still finds
+them by id, and records the new spelling on them, but a seat holding
+that spelling finds nobody. The nameless kind is the one that happened:
+a gradebook export has ids and addresses and no name column, the MAT 106
+vault was first taught by one (2026-11-08), and 42 of its 45 entries
+were nameless until 2026-11-29. A three-word name fails the same way
+whatever the vault holds, since a bare name is split into a first word
+and a last word. `resolve` then invents a second person with
+the name alone. From then on every read of the roster is refused, since
+each of those rows matches two people by two keys. It failed closed, as
+it should, but it stopped the course.
+
+### The decision
+
+1. **A bare name that exactly one person has been masked under is that
+   person.** `saw_names` asks the vault who holds that exact spelling
+   (`Vault.holders_of`) before resolving. The roster is read before the
+   chart in every build, so every name a roster gives is there.
+2. **Two holders is refused**, in a sentence naming the vault's tags,
+   never the name: picking one would give a seat the wrong pseudonym.
+3. **No holder** resolves as before, so a seat naming somebody no roster
+   has still gets a pseudonym of its own.
+4. Exact, like every other key in the vault: no case folding, no
+   initials. A wrong guess here merges two students.
+5. **A nameless entry takes the first name a file gives it**
+   (`Vault._absorb`), the way it already took a first id or address.
+   Filling a blank replaces nothing, so the first witness still stands;
+   an entry that has a name keeps it. Its fake name was drawn when it
+   was made and does not change.

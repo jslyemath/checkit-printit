@@ -1058,3 +1058,45 @@ def test_a_prefix_every_row_shares_is_kept(home):
 
 def test_a_prefix_is_not_trusted_from_too_few_rows(home):
     assert mask_mod.common_prefix(["806000111", "806000222"]) == 0
+
+
+class TestAnEntryLearnedWithoutAName:
+    """DESIGN 29. A gradebook export has ids and addresses and no name
+    column (see `GRADES`), so a vault first taught by one holds entries
+    with no name. The roster then finds them by id, but nothing could
+    find them by name, and a seat holding that name invented a second
+    person -- after which every read of the roster was refused."""
+
+    def test_a_name_seen_later_fills_it(self):
+        vault = Vault(course="T")
+        person, created = vault.resolve({"sid": "806000111"})
+        assert created and not person.real["first"] and not person.real["last"]
+        again, created = vault.resolve({"sid": "806000111",
+                                        "first": "Marguerite",
+                                        "last": "Vanterpool Reyes"})
+        assert again is person and not created
+        assert (person.real["first"], person.real["last"]) \
+            == ("Marguerite", "Vanterpool Reyes")
+        by_name, created = vault.resolve({"first": "Marguerite",
+                                          "last": "Vanterpool Reyes"})
+        assert by_name is person and not created, "found by the name now"
+
+    def test_it_survives_a_save(self, tmp_path):
+        vault = Vault(course="T")
+        vault.resolve({"sid": "806000222"})
+        vault.resolve({"sid": "806000222", "first": "Chidi",
+                       "last": "Okonkwo"})
+        path = str(tmp_path / "T.json")
+        vault.save(path)
+        back = Vault.load(path)
+        person, created = back.resolve({"first": "Chidi", "last": "Okonkwo"})
+        assert not created and person.real["sid"] == "806000222"
+
+    def test_a_recorded_name_is_never_replaced(self):
+        """The first witness stands, as for ids (`_absorb`)."""
+        vault = Vault(course="T")
+        person, _ = vault.resolve({"sid": "806000333", "first": "Benedict",
+                                   "last": "Fairweather"})
+        vault.resolve({"sid": "806000333", "first": "Ben",
+                       "last": "Fairweather"})
+        assert person.real["first"] == "Benedict"

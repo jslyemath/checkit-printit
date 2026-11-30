@@ -513,6 +513,16 @@ class Vault:
             return person, False
         return self._invent(fields), True
 
+    def holders_of(self, spelling):
+        """Everybody this exact real text has been masked for.
+
+        For a bare name (a seat), which `resolve` can only match on the
+        name the vault was first taught -- not on a spelling learned
+        since, such as a renamed student's new one (DESIGN 29). Exact,
+        like every key here.
+        """
+        return [p for p in self.people if spelling in p.strings]
+
     def _keys_from(self, fields):
         keys = []
         for field in ID_KINDS:
@@ -576,6 +586,19 @@ class Vault:
                 person.fake.setdefault("emails", []).append(
                     self._fake_email(address, person))
                 self._index[("email", address)] = person
+        # A name, when the entry has none at all. A gradebook export has
+        # ids and addresses and no name column, so a vault first taught by
+        # one holds nameless entries; nothing could then find them by
+        # name, and a seat holding the name invented a second person
+        # (DESIGN 29). Filling a blank replaces nothing, so the first
+        # witness still stands. The fake name was drawn when the entry
+        # was made and is kept.
+        if not (person.real.get("first") or person.real.get("last")):
+            first, last = self._name_parts(fields)
+            name = _norm(f"{first} {last}")
+            if name.strip():
+                person.real["first"], person.real["last"] = first, last
+                self._index.setdefault(("name", name), person)
 
     def _invent(self, fields):
         """A brand new person, with a fake identity to match their shape."""

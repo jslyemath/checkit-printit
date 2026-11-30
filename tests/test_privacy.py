@@ -177,6 +177,56 @@ class TestOn:
             assert "Vexley" not in privacy.mask("Ottoline Vexley")
 
 
+class TestASeatIsSomebodyTheVaultKnows:
+    """DESIGN 29. A seat holds a bare name; it must find the student the
+    roster already taught the vault, not invent a second person."""
+
+    RENAMED = ROSTER.replace('name    = "Philippa Quarrington"',
+                             'name    = "Philippa Ashdown"').replace(
+                             'last    = "Quarrington"', 'last    = "Ashdown"')
+
+    def test_a_renamed_student_s_seat_is_them(self, home, monkeypatch):
+        """The vault learned her under one surname; the roster now gives
+        another. She is found by id, and her seat must find her too."""
+        assert self.RENAMED != ROSTER, "the fixture did not take"
+        monkeypatch.setenv(privacy.ENV, "1")
+        path = course_mod.file_in("P", "roster")
+        roster_mod.load(path)                       # learned as Quarrington
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(self.RENAMED)
+        roster_mod.load(path)                       # found by id, renamed
+        seats = course_mod.file_in("P", "seating")
+        with open(seats, "w", encoding="utf-8") as f:
+            f.write('[[group]]\nseats = ["Philippa Ashdown", '
+                    '"Ottoline Vexley"]\n')
+        from checkit_printit import seating
+        seating.load(seats)
+        store = vault_mod.Vault.load(vault_mod.path_for("P"))
+        assert len(store.people) == 2, "a seat invented a second person"
+        roster_mod.load(path)                       # and the course still reads
+        assert "Ashdown" not in privacy.mask("seat: Philippa Ashdown")
+
+    def test_a_spelling_two_people_hold_is_refused(self, home, monkeypatch):
+        monkeypatch.setenv(privacy.ENV, "1")
+        roster_mod.load(course_mod.file_in("P", "roster"))
+        path = vault_mod.path_for("P")
+        store = vault_mod.Vault.load(path)
+        for person in store.people:
+            store.mask("full", "Sam Teague", person)
+        store.save(path)
+        with pytest.raises(vault_mod.VaultError, match="p01, p02") as caught:
+            privacy.saw_names(["Sam Teague"], course_mod.file_in("P", "seating"))
+        assert "Teague" not in str(caught.value)
+
+    def test_a_name_nobody_holds_still_gets_its_own(self, home, monkeypatch):
+        monkeypatch.setenv(privacy.ENV, "1")
+        roster_mod.load(course_mod.file_in("P", "roster"))
+        privacy.saw_names(["Wilhelmina Strake"],
+                          course_mod.file_in("P", "seating"))
+        store = vault_mod.Vault.load(vault_mod.path_for("P"))
+        assert len(store.people) == 3
+
+
 class TestALongProcessDoesNotLoseOtherPseudonyms:
     """The web app is one long process. A vault it read in the morning and
     saved in the afternoon would discard what `vault mask` added since."""

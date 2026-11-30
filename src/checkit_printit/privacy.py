@@ -148,9 +148,22 @@ def saw_names(names, where):
     vault, path = _vault(course)
     before = _size(vault)
     vault.avoid([w for n in names for w in str(n).split()])
-    for name in names:
-        person, _ = vault.resolve({"full": str(name)})
-        vault.mask("full", str(name), person)
+    from .vault import VaultError
+    for name in map(str, names):
+        # Somebody already masked under this exact spelling is who the
+        # seat means. `resolve` would look only at the name the vault was
+        # first taught, miss a student renamed since, and invent a second
+        # person -- after which every read of the roster is refused
+        # (DESIGN 29).
+        held = vault.holders_of(name)
+        if len(held) > 1:
+            raise VaultError(
+                "a seat's name is a spelling the vault holds for "
+                f"{len(held)} people ({', '.join(sorted(p.tag for p in held))}), "
+                "so which of them sits there cannot be told from the name. "
+                "Nothing was printed. Fix the vault before reading this chart.")
+        person = held[0] if held else vault.resolve({"full": name})[0]
+        vault.mask("full", name, person)
     _keep(course, vault, path, before)
 
 
