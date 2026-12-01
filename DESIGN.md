@@ -4764,6 +4764,14 @@ on `Demo` to his own address, after he says so. **Not yet
 run against Google at all**: `update-deployment`, MailApp's new
 permission, and the size a web app accepts in one POST.
 
+**Update 2026-12-01.** The live send was made on 2026-11-20 and both
+emails arrived (notes, "Emailing students their papers"). The chain from
+a scanned stack to each email is now one test,
+`tests/test_mail_from_scan.py`, which judges every email by the names
+printed on its pages. It found two ways a page was left out of an email,
+both fixed in `_note_pages` (notes, "Scanned to emailed, in one test").
+Left: his eye on the mail glyph.
+
 ### What one email is
 
 * **To** the student's primary address in the roster (`Student.email`).
@@ -4870,7 +4878,9 @@ Settings, rather than failing on the first student.
 
 ### Testing without emailing anyone
 
-No test sends mail: `form.call` is replaced. The live check is on
+No test sends mail: `form.call` is replaced, or `urlopen` beneath it
+in the end-to-end test, at an `example.invalid` address. The live
+check is on
 `Demo`, the one invented course (2026-11-20: `Scratch` was retired on
 purpose, so that there is one test course, not two). Demo has no form,
 and the sender is a form's script, so the check borrows one and gives

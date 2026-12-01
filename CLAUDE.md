@@ -283,9 +283,9 @@ the code and docs use against it; `tools/docs.py` checks this table.
   unclosed section through even in strict mode. An unknown field refuses.
 - **The words are the gradebook matching's** (`[marks]`), else "Pass" /
   "Not yet", and the page says which.
-- **A paper's later sheets** are stored against its student by
-  `_note_pages` through `Index.first_page_of`; before 2026-11-19 they
-  were saved with nobody on them, and the page warns of a short paper.
+- **`_note_pages` gives each scanned page its student**: its own row,
+  else its first sheet's, a hand match's place, an earlier save's (a save
+  sends changed rows only). Scan to send: `tests/test_mail_from_scan.py`.
 
 ### Names (DESIGN 22)
 

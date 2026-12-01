@@ -3027,6 +3027,9 @@ def api_scan_save(course, body):
             # No page in the job and no reading: the reader never
             # placed this sheet, so there is no box it measured.
             "page": None, "reading": "", "ink": None, "beside": None,
+            # Where the sheet is, so `_note_pages` can put it against
+            # the student; with no page in the job, nothing else finds it.
+            "scan": (said["file"], said["page"]),
         })
 
     try:
@@ -3062,10 +3065,16 @@ def _note_pages(course, result, rows):
     with no student on it. That is not nothing: it says the page was
     seen and dismissed, so a re-read does not present it as new.
     """
-    by_paper = {}
+    by_paper, by_hand = {}, {}
     for row in rows:
         if row.get("page") is not None:
             by_paper[(row["run_id"], row["page"])] = (row["sid"], row["slug"])
+        elif row.get("scan"):
+            # A sheet he matched by hand has no page in the job, so it is
+            # found by where it sits in the stack. Until 2026-12-01 it was
+            # stored with nobody on it, and its student's email went
+            # without it and without a warning.
+            by_hand[row["scan"]] = (row["run_id"], row["sid"], row["slug"])
 
     # Which run each run number belongs to, so a sheet's `run_no` can
     # be turned into the id the decisions are keyed by.
@@ -3083,6 +3092,18 @@ def _note_pages(course, result, rows):
     # them, and an email would have left them out.
     indexes = scans_mod.index_reader(path)
 
+    # What each page was decided to be at an earlier save of the same
+    # stack. A save carries only the rows changed since the last one
+    # (`unsavedReview` in app.js), and every page of the stack is
+    # rewritten below -- so a page this save says nothing about keeps
+    # what it had. Until 2026-12-01 it became nobody's: settling one "?"
+    # emptied the stack, and every email after that went without its
+    # pages (tests/test_mail_from_scan.py).
+    earlier = {}
+    for scan_id in {os.path.basename(s.source) for s in SCANNING.sheets}:
+        for page, what in record_mod.scan_corrections(path, scan_id).items():
+            earlier[(scan_id, page)] = what
+
     per_scan = {}
     for sheet in SCANNING.sheets:
         scan_id = os.path.basename(sheet.source)
@@ -3093,6 +3114,10 @@ def _note_pages(course, result, rows):
             first = index.first_page_of(sheet.run_page) if index else None
             if first is not None and first != sheet.run_page:
                 sid, slug = by_paper.get((run_id, first), ("", ""))
+        if not sid and (scan_id, sheet.scan_page) in by_hand:
+            run_id, sid, slug = by_hand[(scan_id, sheet.scan_page)]
+        if not sid and (scan_id, sheet.scan_page) in earlier:
+            run_id, sid, slug = earlier[(scan_id, sheet.scan_page)]
         per_scan.setdefault(scan_id, []).append(
             (sheet.scan_page, run_id if sid else "", sid, slug,
              sheet.run_page if sid else None))
