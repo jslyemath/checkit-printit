@@ -98,6 +98,10 @@ SMUDGED = {("Quill Abacus", "SU", 1), ("Tee Dovetail", "AD", 2)}
 #: Later, he settles Sable's "?" as a pass.
 SETTLED = {("Sable Cogwheel", "SU"): ("Sable Cogwheel", "passed")}
 
+#: Later still, he changes Rune's SU on Progress: the pass the scan
+#: recorded becomes Not yet.
+CHANGED = {("Rune Bellows", "SU"): ("Rune Bellows", "failed")}
+
 #: What the plan warns about: papers short of a sheet, and whose email
 #: goes without it.
 SHORT = {"Quill Abacus": "AD has 1 of 2 pages",
@@ -223,11 +227,11 @@ def _wait(worker, what, seconds=300):
     assert not worker.error, worker.error
 
 
-def _as_the_page_sends(row, sid, outcome, joined=()):
+def _as_the_page_sends(row, sid, outcome, joined=(), released=()):
     """One decision, shaped as `saveScans` in app.js shapes it."""
     return {"id": row["id"], "outcome": outcome, "sid": sid,
             "skill": row["skill"], "run": row["run"],
-            "joined": list(joined)}
+            "joined": list(joined), "released": list(released)}
 
 
 # ---------------------------------------------------------- the chain --
@@ -390,6 +394,44 @@ def chain(bank_dir, tmp_path_factory):
         replan = gui_mod.api_email_plan(course, {"id": run_id})
         gui_mod.api_email_send(course, {"id": run_id})
         _wait(gui_mod.MAILING, "sending again")
+        second_mail = len(script.mail)
+
+        # -- another day: the stack opened again, as "Open again" does -
+        gui_mod.api_scan_clear(course, {})
+        gui_mod.api_scan_reopen(course, {"ids": stored})
+        _wait(gui_mod.SCANNING, "reading the stack again")
+        reread = gui_mod.SCANNING.result
+        # What every page was stored as after both sends, for the tests
+        # that judge the saves; the unmatch below changes one of them.
+        stored_pages = {name: record.scan_corrections(
+            course.file("record"), name) for name in stored}
+
+        # -- he unmatches Tee's second AD sheet, saves, opens it again -
+        # With the table still up, as "Open again" is pressed: no Start
+        # over between, so what the server remembers of the last read
+        # is in play.
+        tee = BY_SHOWN["Tee Dovetail"]["sid"]
+        (tee_ad,) = [r for r in reread["review"]
+                     if r["sid"] == tee and r["skill"] == "AD"]
+        (gone,) = tee_ad["pages"][1]["at"]
+        assert gone.get("byHand"), "the read did not mark it as by hand"
+        gui_mod.api_scan_save(course, {"decisions": [_as_the_page_sends(
+            tee_ad, tee, "failed",
+            released=[{"file": gone["file"], "page": gone["page"]}])]})
+        gui_mod.api_scan_reopen(course, {"ids": stored})
+        _wait(gui_mod.SCANNING, "reading the stack a third time")
+        unmatched = dict(read=gui_mod.SCANNING.result,
+                         sheet=(gone["file"], gone["page"]))
+
+        # -- he changes a mark on Progress, then presses Send ---------
+        # Through the handler the drill-in's track calls, not Scans: the
+        # other place a result can be changed after the scan.
+        for (shown, skill), (_, mark) in CHANGED.items():
+            gui_mod.api_progress_set(course, {
+                "runId": run_id, "sid": BY_SHOWN[shown]["sid"],
+                "slug": skill, "outcome": mark})
+        gui_mod.api_email_send(course, {"id": run_id})
+        _wait(gui_mod.MAILING, "sending after Progress")
 
         # Every page of every stored scan, by how it looks.
         looks = {}
@@ -404,8 +446,10 @@ def chain(bank_dir, tmp_path_factory):
                    review=review,
                    unplaced=[truth[(s["file"], s["at"])] for s in unplaced],
                    smudged=smudged,
-                   mail=first_mail, replan=replan,
-                   remail=script.mail[len(first_mail):],
+                   mail=first_mail, replan=replan, reread=reread,
+                   stored_pages=stored_pages, unmatched=unmatched,
+                   remail=script.mail[len(first_mail):second_mail],
+                   after_progress=script.mail[second_mail:],
                    record=course.file("record"), run_id=run_id,
                    pdfium=pdfium)
 
@@ -525,7 +569,7 @@ def test_a_paper_without_its_first_sheet_is_marked_by_looking(chain):
 def test_no_sheet_is_saved_over_its_paper(chain):
     """Every paper's result is the mark he gave the paper. A lost second
     sheet once came up as an absentee and was saved over the pass."""
-    final = {**WHAT_HAPPENED, **SETTLED}
+    final = {**WHAT_HAPPENED, **SETTLED, **CHANGED}
     want = {(BY_SHOWN[owner]["sid"], skill): mark
             for (_, skill), (owner, mark) in final.items()}
     want.update({(BY_SHOWN["Vetch Ferrule"]["sid"], s): "absent"
@@ -585,6 +629,19 @@ def test_settling_a_question_mark_emails_that_student_alone_again(chain):
         later[sable]
 
 
+def test_a_mark_changed_on_progress_is_what_the_next_email_says(chain):
+    """After the scan was saved and emailed, he changed Rune's SU on
+    Progress and pressed Send: Rune alone is emailed again, with the
+    changed mark and every page of his, the rest as before."""
+    later = _expected(chain, {**WHAT_HAPPENED, **SETTLED, **CHANGED})
+    rune = _address(BY_SHOWN["Rune Bellows"])
+    assert [m["to"] for m in chain["after_progress"]] == [rune]
+    (mail,) = chain["after_progress"]
+    assert (mail["subject"], mail["body"], _pages_in(chain, mail)) == \
+        later[rune]
+    assert "SU Subtracting: Not yet" in mail["body"]
+
+
 def test_a_later_save_keeps_everyone_else_s_pages(chain):
     """A save sends only the rows that changed. The pages of every other
     paper in the stack must still be theirs afterwards -- the sheets
@@ -606,7 +663,7 @@ def test_every_scanned_page_is_stored_as_the_page_it_is(chain):
     matched by hand too, which has no printed page of its own to go by.
     That page is what puts it in order in every later email."""
     for scan_id in chain["stored"]:
-        stored = record.scan_corrections(chain["record"], scan_id)
+        stored = chain["stored_pages"][scan_id]
         for (name, at), page in chain["truth"].items():
             if name != scan_id or page is None:
                 continue
@@ -616,8 +673,47 @@ def test_every_scanned_page_is_stored_as_the_page_it_is(chain):
                 f"{scan_id} page {at}, printed page {page}")
 
 
+def test_a_stack_read_again_is_as_he_left_it(chain):
+    """Another day, the same stack opened again (DESIGN 31.6): every
+    paper against the student he gave it to, every sheet in its own
+    page -- the two he matched by hand among them, marked as such --
+    and nothing left in Other pages but the blank."""
+    reread = chain["reread"]
+    assert [chain["truth"][(u["file"], u["at"])]
+            for u in reread["unplaced"]] == [None]
+    by_hand = []
+    for row in reread["review"]:
+        for slot in row["pages"]:
+            for at in slot["at"]:
+                page = chain["truth"][(at["file"], at["page"])]
+                assert page == slot["runPage"], (row["id"], slot["n"])
+                owner = WHAT_HAPPENED[chain["printed"][page]][0]
+                assert row["sid"] == BY_SHOWN[owner]["sid"], row["id"]
+                if at.get("byHand"):
+                    by_hand.append(page)
+    assert sorted(by_hand) == sorted(chain["smudged"])
+    short = {(r["sid"], r["skill"]): r["lost"] for r in reread["review"]
+             if r["scanned"] and r["lost"]}
+    assert short == {(BY_SHOWN["Quill Abacus"]["sid"], "AD"): [1],
+                     (BY_SHOWN["Sable Cogwheel"]["sid"], "AD"): [2]}
+
+
+def test_an_unmatched_sheet_stays_unmatched_when_opened_again(chain):
+    """He took Tee's second AD sheet back out of her paper and saved.
+    Opened again, the sheet is in Other pages and her paper is short of
+    it -- not put back by what an earlier read or save remembered."""
+    read, sheet = chain["unmatched"]["read"], chain["unmatched"]["sheet"]
+    assert sheet in [(u["file"], u["at"]) for u in read["unplaced"]]
+    tee = BY_SHOWN["Tee Dovetail"]["sid"]
+    (row,) = [r for r in read["review"]
+              if r["sid"] == tee and r["skill"] == "AD"]
+    assert row["lost"] == [2]
+    assert sheet[1] not in record.scan_corrections(chain["record"], sheet[0])
+
+
 def test_the_record_says_who_was_told_what(chain):
     told = {}
-    for (_, skill), (owner, mark) in {**WHAT_HAPPENED, **SETTLED}.items():
+    for (_, skill), (owner, mark) in {**WHAT_HAPPENED, **SETTLED,
+                                      **CHANGED}.items():
         told.setdefault(BY_SHOWN[owner]["sid"], {})[skill] = mark
     assert record.mailed_in(chain["record"], chain["run_id"]) == told

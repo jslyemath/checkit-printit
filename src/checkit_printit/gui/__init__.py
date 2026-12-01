@@ -2025,6 +2025,16 @@ class Scanning:
                                     want=("box", "name", "id", "page"))
                 self.sheets = _joined(self.sheets, batch.sheets, paths)
                 self.files = _file_order(self.files, paths)
+                # A file read again *replaces* what was known about it,
+                # as `_joined` does its sheets: the record's answer now,
+                # not this one added to the last. Merged, a sheet he had
+                # since unmatched -- which the record answers with
+                # nothing -- kept its old match and came back into its
+                # paper (seen 2026-12-01, DESIGN 31.6).
+                again = {os.path.basename(p) for p in paths}
+                self.corrections = {
+                    key: what for key, what in self.corrections.items()
+                    if key[0] not in again}
                 self.corrections.update(fixed)
                 self.result = _batch_json(
                     scans_mod.Batch(sheets=self.sheets),
@@ -2168,6 +2178,49 @@ class _Pile:
         return out
 
 
+def _restore_hand_matches(batch, record_path, corrections):
+    """The stack with each sheet he matched by hand back in its paper.
+
+    `(batch, by_hand)`. A sheet that no code placed, and that an earlier
+    save stored as a printed page of somebody's paper, stands in the
+    batch as though it had placed itself at that page; `by_hand` maps
+    each such `(file, page in it)` to the status it was read with, so
+    the row can say it was matched by hand and a page can put it back
+    in Other pages if he unmatches it (DESIGN 31.6).
+
+    Until 2026-12-01 a stack read again brought these sheets back to
+    Other pages, and their papers' warnings with them. A record from
+    before the printed page was stored has none to go by, and the sheet
+    stays where it was read. So does one whose run or page has gone, or
+    whose skill is not the page's: put back on a guess, it would be
+    somebody's page for a reason nobody can see.
+    """
+    if not corrections:
+        return batch, {}
+    resolve = scans_mod.index_reader(record_path)
+    run_no_of = {r["run_id"]: r["run_no"]
+                 for r in record_mod.runs(record_path)}
+    sheets, by_hand = [], {}
+    for sheet in batch.sheets:
+        key = (os.path.basename(sheet.source), sheet.scan_page)
+        what = corrections.get(key)
+        if sheet.placed or not what or len(what) < 4 or what[3] is None:
+            sheets.append(sheet)
+            continue
+        run_id, sid, slug, run_page = what
+        run_no = run_no_of.get(run_id)
+        index = resolve(run_no) if run_no is not None else None
+        entry = index.get(run_page) if index else None
+        if entry is None or not sid or entry.slug != slug:
+            sheets.append(sheet)
+            continue
+        by_hand[key] = sheet.status
+        sheets.append(dataclasses.replace(
+            sheet, status="placed", run_no=run_no, run_page=run_page,
+            entry=entry))
+    return scans_mod.Batch(sheets=sheets), by_hand
+
+
 def _papers_gone(batch, resolve):
     """`Batch.missing` by paper: `{run: [first page]}` of every paper
     none of whose sheets came back (DESIGN 31).
@@ -2205,6 +2258,10 @@ def _batch_json(batch, record_path, sections=None, corrections=None):
     the course knows what the id is called. `sections` is the same
     idea from the roster, for sorting the review by class.
     """
+    # Sheets he matched by hand at an earlier save go back in their
+    # papers before anything is counted, so the job card, the table and
+    # Other pages all see them where he put them (DESIGN 31.6).
+    batch, by_hand = _restore_hand_matches(batch, record_path, corrections)
     resolve = scans_mod.index_reader(record_path)
     names = record_mod.names_printed(record_path)
     pile = _Pile(batch, record_path)
@@ -2302,6 +2359,7 @@ def _batch_json(batch, record_path, sections=None, corrections=None):
             "review": _review_rows(batch, record_path, names,
                                    sections or {},
                                    corrections=corrections,
+                                   by_hand=by_hand,
                                    pile=pile,
                                    titles={r["no"]: r["title"]
                                            for r in runs},
@@ -2617,7 +2675,8 @@ def _least_sure(reads):
 
 
 def _review_rows(batch, record_path, names, sections=None,
-                 corrections=None, pile=None, titles=None, dates=None):
+                 corrections=None, pile=None, titles=None, dates=None,
+                 by_hand=None):
     """One row per paper: what it is, what was read, what to crop.
 
     Papers that never came back are rows too, with no crop -- but
@@ -2649,6 +2708,22 @@ def _review_rows(batch, record_path, names, sections=None,
     # in the first time.
     def recorded(run_no, sid, slug):
         return pile.recorded(run_no, sid, slug)
+
+    # Sheets an earlier save matched by hand, put back in their papers
+    # by `_restore_hand_matches`, with the status each was read with.
+    by_hand = by_hand or {}
+
+    def found_at(s):
+        """Where a sheet is, for the viewer. One matched by hand says so,
+        and carries its picture and how it was read, so that unmatching
+        it can put it back in Other pages as it was (DESIGN 31.6)."""
+        key = (os.path.basename(s.source), s.scan_page)
+        at = {"file": key[0], "page": key[1]}
+        if key in by_hand:
+            at.update(byHand=True, status=by_hand[key],
+                      look=(_as_jpeg(s.cuts["page"])
+                            if "page" in s.cuts else ""))
+        return at
 
     # By paper, not by sheet: the same sheet arrives twice often
     # enough that `duplicates` is one of the three questions the
@@ -2790,16 +2865,16 @@ def _review_rows(batch, record_path, names, sections=None,
             # through. `lost` is which of them, counted from 1, never
             # arrived, for the warning on the row.
             "pages": [{"n": k + 1, "runPage": p,
-                       "at": [{"file": os.path.basename(s.source),
-                               "page": s.scan_page}
-                              for s in sheets if s.run_page == p]}
+                       "at": [found_at(s) for s in sheets
+                              if s.run_page == p]}
                       for k, p in enumerate(whole)],
             "lost": [k + 1 for k, p in enumerate(whole) if p not in arrived],
-            # The first sheet that did come back, small, when the first
-            # sheet did not: there is no box to show, and the row still
-            # has to show what he is marking.
+            # The first sheet that did come back, small, when there is
+            # no box to show: the first sheet did not come back, or it
+            # was matched by hand and nothing was cut from it. The row
+            # still has to show what he is marking.
             "look": (_as_jpeg(copies[0].cuts["page"])
-                     if lead != page and "page" in copies[0].cuts else ""),
+                     if not looked and "page" in copies[0].cuts else ""),
             # Where the sheet came from, so the whole page can be
             # fetched when he asks for it. Not the page itself:
             # sixty full renders is a response nobody wants.
@@ -2821,9 +2896,12 @@ def _review_rows(batch, record_path, names, sections=None,
             # either one measured on its own -- and a copy with no
             # reading at all beats any number, because the row's
             # honest answer is then "nothing was read", not a figure.
-            # And None when the sheet with the box is not here at all:
-            # not a doubtful reading, no reading.
-            "sure": _least_sure(reads) if lead == page else None,
+            # And None when the sheet with the box is not here at all,
+            # or is here only because he matched it by hand: not a
+            # doubtful reading, no reading.
+            "sure": (_least_sure(reads) if lead == page and not all(
+                (os.path.basename(s.source), s.scan_page) in by_hand
+                for s in copies) else None),
             # Nobody's name was printed on this one, so nobody knows
             # whose it is until he says. The row carries the id crop
             # and the name crop for him to read, and `save` refuses
@@ -3005,6 +3083,10 @@ def api_scan_save(course, body):
                         "page": int(j.get("page") or 0),
                         "runPage": int(j.get("runPage") or 0)}
                        for j in (item.get("joined") or [])],
+            # Sheets he unmatched from this paper (DESIGN 31.6): stored
+            # against nobody, so a later save does not put them back.
+            "released": [(str(r.get("file") or ""), int(r.get("page") or 0))
+                         for r in (item.get("released") or [])],
         }
     if not want:
         raise GuiError("nothing was decided, so there is nothing to save.")
@@ -3055,6 +3137,19 @@ def api_scan_save(course, body):
                 for s in SCANNING.sheets}
     taken = set()
 
+    # Every sheet unmatched anywhere in this save, checked like a match:
+    # one the reader placed was never his to unmatch.
+    released = set()
+    for said in want.values():
+        for key in said["released"]:
+            sheet = in_stack.get(key)
+            if sheet is None or sheet.placed:
+                raise GuiError(
+                    f"{key[0]} page {key[1]} was not matched by hand in the "
+                    "stack that was read, so it cannot be unmatched. "
+                    "Nothing was saved.")
+            released.add(key)
+
     def joined_to(said, row):
         """The sheets he matched by hand into this paper, checked:
         `[(file, page in it, printed page)]` (DESIGN 31).
@@ -3076,7 +3171,14 @@ def api_scan_save(course, body):
                                "cannot also be matched by hand. Nothing "
                                "was saved.")
             slot = slots.get(j["runPage"])
-            if slot is None or slot["at"]:
+            # A page the read filled with a sheet matched by hand at an
+            # earlier save is free when that sheet is this one, or is
+            # being unmatched in this save (DESIGN 31.6).
+            held = [a for a in (slot or {}).get("at", [])
+                    if not (a.get("byHand") and (
+                        (a["file"], a["page"]) == (j["file"], j["page"])
+                        or (a["file"], a["page"]) in released))]
+            if slot is None or held:
                 raise GuiError(
                     f"{where} was matched to a page of a {row['skill']} "
                     "paper that it does not have, or that came back. "
@@ -3113,8 +3215,14 @@ def api_scan_save(course, body):
             continue
         joined = joined_to(said, row)
         # A paper that was absent and has a sheet matched into it by
-        # hand came back after all.
-        scanned = row["scanned"] or bool(joined)
+        # hand came back after all -- and one whose every sheet he has
+        # just unmatched did not (DESIGN 31.6).
+        if "pages" in row:
+            kept = any((a["file"], a["page"]) not in released
+                       for p in row["pages"] for a in p["at"])
+        else:
+            kept = row["scanned"]
+        scanned = (row["scanned"] and kept) or bool(joined)
         rows.append({
             "run_id": run["run_id"], "sid": row["sid"],
             "slug": row["skill"], "outcome": outcome,
@@ -3137,7 +3245,8 @@ def api_scan_save(course, body):
     except record_mod.RecordError as exc:
         raise GuiError(str(exc)) from None
 
-    _note_pages(course, result, rows)
+    # Every sheet unmatched goes too, to be stored against nobody.
+    _note_pages(course, result, rows, released)
 
     return {
         "saved": written,
@@ -3152,8 +3261,12 @@ def api_scan_save(course, body):
     }
 
 
-def _note_pages(course, result, rows):
+def _note_pages(course, result, rows, released=()):
     """Write down what each page of each stack turned out to be.
+
+    `released` is every `(file, page in it)` he unmatched in this save
+    (DESIGN 31.6): stored against nobody, unless the same save matched
+    it somewhere else.
 
     One row per scanned page, so a stack can be brought back as he
     left it. The attribution comes from the decisions just saved,
@@ -3219,7 +3332,10 @@ def _note_pages(course, result, rows):
                 sid, slug = by_paper.get((run_id, first), ("", ""))
         if not sid and (scan_id, sheet.scan_page) in by_hand:
             run_id, sid, slug, run_page = by_hand[(scan_id, sheet.scan_page)]
-        if not sid and (scan_id, sheet.scan_page) in earlier:
+        # An earlier save's answer stands, unless he has just unmatched
+        # the sheet: restoring it then would undo the unmatch in silence.
+        if (not sid and (scan_id, sheet.scan_page) in earlier
+                and (scan_id, sheet.scan_page) not in released):
             run_id, sid, slug, run_page = earlier[(scan_id, sheet.scan_page)]
         per_scan.setdefault(scan_id, []).append(
             (sheet.scan_page, run_id if sid else "", sid, slug,

@@ -132,6 +132,62 @@ class TestRowsByPaper:
             f"{RUN}-7", [], 1)
 
 
+class TestAStackReadAgain:
+    """Sheets he matched by hand come back where he put them (31.6).
+
+    A sheet no code placed, that an earlier save stored as a printed
+    page of somebody's paper, stands in that paper on a fresh read --
+    not in Other pages, and not leaving its paper short."""
+
+    def read(self, path, index, placed, loose, corrections):
+        """The batch a read makes: `placed` printed pages, each where its
+        code put it, and `loose` sheets no code placed, at those places
+        in the stack -- with what earlier saves stored about them."""
+        stack = sheets(index, *placed)
+        stack += [scans.Sheet(source="stack.pdf", scan_page=at,
+                              status="unreadable") for at in loose]
+        return gui_mod._batch_json(scans.Batch(sheets=stack), path,
+                                   corrections=corrections)
+
+    def test_a_second_sheet_matched_by_hand_is_in_its_paper(self, world):
+        path, index = world
+        out = self.read(path, index, [1, 2, 3, 5, 6, 7], [9],
+                        {("stack.pdf", 9): ("r3", "806200002", "FCP", 4)})
+        assert [u["at"] for u in out["unplaced"]] == []
+        row = one(out["review"], "806200002", "FCP")
+        assert row["lost"] == []
+        assert row["pages"][1]["at"] == [{
+            "file": "stack.pdf", "page": 9, "byHand": True,
+            "status": "unreadable", "look": ""}]
+
+    def test_a_paper_whose_only_sheet_was_matched_by_hand_is_not_absent(
+            self, world):
+        path, index = world
+        out = self.read(path, index, [1, 2, 3, 4, 7], [9],
+                        {("stack.pdf", 9): ("r3", "806200003", "FCP", 5)})
+        row = one(out["review"], "806200003", "FCP")
+        assert (row["scanned"], row["lost"], row["sure"]) == (True, [2], None)
+        assert [m["page"] for m in out["missing"]] == []
+
+    def test_a_record_with_no_printed_page_leaves_the_sheet_unplaced(
+            self, world):
+        """Stored before the printed page was: nothing to go by."""
+        path, index = world
+        out = self.read(path, index, [1, 2, 3, 5, 6, 7], [9],
+                        {("stack.pdf", 9): ("r3", "806200002", "FCP", None)})
+        assert [u["at"] for u in out["unplaced"]] == [9]
+        assert one(out["review"], "806200002", "FCP")["lost"] == [2]
+
+    def test_a_record_naming_another_skill_s_page_leaves_it_unplaced(
+            self, world):
+        """Page 7 is N1, not FCP: put back on that, it would be
+        somebody's page for a reason nobody can see."""
+        path, index = world
+        out = self.read(path, index, [1, 2, 3, 5, 6], [9],
+                        {("stack.pdf", 9): ("r3", "806200001", "FCP", 7)})
+        assert [u["at"] for u in out["unplaced"]] == [9]
+
+
 class TestAbsenteesByPaper:
     """`_papers_gone` is the one place the table and the job cards both
     count absentees from."""

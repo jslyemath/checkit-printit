@@ -701,6 +701,77 @@ class TestTheSaveEndpoint:
                              "runPage": 1}]}]})
         assert record.attempts_for(course.file("record"), "001") == []
 
+    def restored(self, read, course):
+        """Bo's W1 as a read brings it back after an earlier save
+        matched the loose sheet into it (DESIGN 31.6): the sheet stands
+        in its one page, marked as matched by hand."""
+        path = course.file("record")
+        record.add_scan(path, "copier-2.pdf", "bbb", "DOC2.pdf", 7, 900)
+        record.note_scan_pages(path, "copier-2.pdf",
+                               [(7, "first", "002", "W1", 3)])
+        read["review"][2].update(scanned=True, lost=[], pages=[
+            {"n": 1, "runPage": 3, "at": [
+                {"file": "copier-2.pdf", "page": 7, "byHand": True}]}])
+        return path
+
+    def test_an_unmatched_sheet_is_stored_against_nobody(self, course,
+                                                         read, loose):
+        """And the paper, left with no page, is recorded as one that did
+        not come back. Without `released` the earlier save's answer
+        would put the sheet straight back."""
+        path = self.restored(read, course)
+        gui_mod.api_scan_save(course, {"decisions": [
+            {"id": "1-3", "outcome": "absent",
+             "released": [{"file": "copier-2.pdf", "page": 7}]}]})
+        assert 7 not in record.scan_corrections(path, "copier-2.pdf")
+        row = record.attempts_for(path, "002")[0]
+        assert (row["outcome"], row["run_page"]) == ("absent", None)
+
+    def test_a_save_that_says_nothing_keeps_a_restored_match(
+            self, course, read, loose):
+        """The other half: no unmatch, and the sheet stays his."""
+        path = self.restored(read, course)
+        gui_mod.api_scan_save(course, {"decisions": [
+            {"id": "1-1", "outcome": "passed"}]})
+        assert record.scan_corrections(path, "copier-2.pdf")[7][1:] == (
+            "002", "W1", 3)
+
+    def test_unmatched_and_matched_elsewhere_the_match_wins(
+            self, course, read, loose):
+        path = self.restored(read, course)
+        read["review"][0]["pages"] = [{"n": 1, "runPage": 1, "at": []}]
+        gui_mod.api_scan_save(course, {"decisions": [
+            {"id": "1-3", "outcome": "absent",
+             "released": [{"file": "copier-2.pdf", "page": 7}]},
+            {"id": "1-1", "outcome": "passed",
+             "joined": [{"file": "copier-2.pdf", "page": 7,
+                         "runPage": 1}]}]})
+        assert record.scan_corrections(path, "copier-2.pdf")[7][1:] == (
+            "001", "W1", 1)
+
+    def test_matched_again_into_the_page_it_was_restored_to(
+            self, course, read, loose):
+        """The page holds this very sheet, so it is free for it."""
+        path = self.restored(read, course)
+        gui_mod.api_scan_save(course, {"decisions": [self.joining()]})
+        assert record.scan_corrections(path, "copier-2.pdf")[7][1:] == (
+            "002", "W1", 3)
+
+    def test_unmatching_a_sheet_the_reader_placed_is_refused(
+            self, course, read, monkeypatch):
+        class Sheet:
+            source = "/anywhere/copier-1.pdf"
+            scan_page = 1
+            placed = True
+            run_no = 1
+            run_page = 1
+        monkeypatch.setattr(gui_mod.SCANNING, "sheets", [Sheet()])
+        with pytest.raises(gui_mod.GuiError, match="cannot be unmatched"):
+            gui_mod.api_scan_save(course, {"decisions": [
+                {"id": "1-1", "outcome": "passed",
+                 "released": [{"file": "copier-1.pdf", "page": 1}]}]})
+        assert record.attempts_for(course.file("record"), "001") == []
+
     def test_a_decision_about_a_paper_not_in_the_read_is_refused(
             self, course, read, loose):
         """A page from before 2026-12-01 sent a sheet matched by hand as

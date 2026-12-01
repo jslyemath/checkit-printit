@@ -381,7 +381,7 @@ before changing anything visual):
   | pick one of a few | `makeTrack` (DESIGN 26.6, 26.10): a rounded track with the choice filled in. The marks, Answer keys, Seating's section switch |
   | a scrollbar | `scrollbar-color` on `:root`, nothing else; `.roundclip` clips one to rounded corners |
   | a side panel | `.sidebtn` on the panel and on its `.siderail`, through `setDock` and `dockButton` (DESIGN 25); `--side-w`; the tween is `.slide` and `slidePanel` |
-  | a paper's scanned pages, whole | `openPages` (DESIGN 31): every page one under another, in `#sheet`. Scans' pictures open it through `opensPaper`; a row's warning glyph is `rowFlag` |
+  | a paper's scanned pages, whole | `openPages` (DESIGN 31): every page one under another, in `#sheet`. Scans' pictures open it through `opensPaper` and `openRowPages`, with Unmatch on a page matched by hand (31.6); a row's warning glyph is `rowFlag` |
 
   A tab may add to a piece through its options (a column's `cell`, a
   band's `lead`); it may not restyle it under its own id. If a piece

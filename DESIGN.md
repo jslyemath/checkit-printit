@@ -6533,3 +6533,41 @@ joined sheet in its place. "Match to..." now scrolls its panel into
 view. Not covered: undoing a join before saving (Start over does it),
 and a stack read again asks for its smudged sheets to be matched again
 (roadmap, small).
+
+### 31.6 The two gaps of 31.5, closed (agreed 2026-12-01)
+
+**His words:** "Take care of what you can" of the two left open.
+
+1. **A stack read again keeps its sheets matched by hand.** The save
+   already stores each one as its printed page against its student
+   (`scan_corrections`). A read now uses that: such a sheet is put back
+   in its paper as though it had placed itself, so it is not in Other
+   pages and its paper shows no warning for it. It is marked as matched
+   by hand, because no code on it says so and he may want to undo it.
+   A record from before the printed page was stored has none to go by,
+   and its sheet stays in Other pages, as before.
+2. **A sheet matched by hand can be unmatched.** In the viewer, opened
+   from Scans, a page matched by hand -- this session or restored by a
+   read -- is captioned "matched by hand" with an **Unmatch** button. It
+   takes the sheet out of the paper, back into Other pages with its
+   picture, and the paper's warning returns. A paper left with no page
+   at all is absent again, as a read would have it. The paper counts as
+   unsaved.
+3. **Saving an unmatch.** The paper's decision carries the sheet as
+   `released`. It is stored against nobody, so a later save does not
+   restore it from the earlier one -- the quiet undo that would
+   otherwise follow. Matched to another paper in the same save, the
+   match wins. Without this, item 1 would have taken away the only way
+   to correct a wrong match after saving: reading the stack again and
+   matching the sheet afresh.
+4. **Not on Progress.** The viewer there shows pages; it changes none.
+
+### 31.7 As built (2026-12-01)
+
+As 31.6: `_restore_hand_matches` (first in `_batch_json`), `byHand` on a
+page's place, `openRowPages` and `unmatchSheet`, `released` on a
+decision, `_note_pages(..., released)`. One more change, found live: a
+stack read again replaces what the server remembered of it
+(`Scanning`'s corrections) instead of adding to it, or an unmatched
+sheet came back from memory. Not covered: a paper saved as absent is not
+offered for a sheet matched by hand on a later read (roadmap, small).

@@ -1956,8 +1956,12 @@ function hidePeek() {
 
    One request per page, and no caching: he opens one or two papers in
    a stack of sixty, and a cache of full-page JPEGs is memory spent on
-   pages nobody came back to. */
-function openPages(row, pages) {
+   pages nobody came back to.
+
+   `unmatch(where, n)`, given only from Scans: a page matched by hand
+   says so and has an Unmatch button (DESIGN 31.6). Progress shows
+   pages and changes none. */
+function openPages(row, pages, { unmatch } = {}) {
   const box = document.getElementById("sheet");
   const who = row.name || row.sid;
   document.getElementById("sheet-title").textContent =
@@ -1983,11 +1987,23 @@ function openPages(row, pages) {
     copies.forEach((where, i) => {
       const figure = document.createElement("figure");
       figure.className = "sheet-page";
-      if (!one) {
+      // A page matched by hand says so even alone: no code on it does,
+      // and he may want to take it back.
+      if (!one || where.byHand) {
         const say = document.createElement("figcaption");
         say.className = "muted";
         say.textContent = `Page ${p.n} \u00b7 ${where.file}, page ${where.page}`
-          + (copies.length > 1 ? ` (copy ${i + 1})` : "");
+          + (copies.length > 1 ? ` (copy ${i + 1})` : "")
+          + (where.byHand ? " \u00b7 matched by hand" : "");
+        if (where.byHand && unmatch) {
+          const undo = document.createElement("button");
+          undo.type = "button";
+          undo.className = "act";
+          undo.textContent = "Unmatch";
+          undo.title = "Not this paper's: put the sheet back in Other pages";
+          undo.onclick = () => unmatch(where, p.n);
+          say.append(" ", undo);
+        }
         figure.appendChild(say);
       }
       const img = document.createElement("img");
@@ -4475,11 +4491,13 @@ async function saveScans() {
        * where the print record says that student was handed that
        * skill in that run. `joined` carries the sheets he matched by
        * hand into this paper, which have no page in the server's read
-       * to be found by (DESIGN 31). */
+       * to be found by (DESIGN 31); `released`, the ones he unmatched
+       * from it (31.6). */
       decisions: rows.map(r => ({
         id: r.id, outcome: r.outcome,
         sid: r.sid, skill: r.skill, run: r.run,
         joined: r.joined || [],
+        released: r.released || [],
       })) });
   } catch (err) {
     // The one failure worth spelling out: the server was restarted
@@ -4493,6 +4511,8 @@ async function saveScans() {
   for (const row of rows) {
     row.saved = row.outcome;
     row.pagesMoved = false;
+    // Stored against nobody now, and nothing restores it from there.
+    row.released = [];
   }
   reviewNote(out);
   countReview();
@@ -4657,8 +4677,58 @@ function opensPaper(img, large, alt, row) {
     : "click for the whole page");
   if (open) {
     img.classList.add("openable");
-    img.onclick = () => openPages(row, rowPages(row));
+    img.onclick = () => openRowPages(row);
   }
+}
+
+/* A Scans row's pages, with Unmatch on any page matched by hand. */
+function openRowPages(row) {
+  openPages(row, rowPages(row), {
+    unmatch: (where, n) => unmatchSheet(row, where, n) });
+}
+
+/* Take a sheet matched by hand back out of its paper (DESIGN 31.6).
+
+   It goes back to Other pages as it was read, with its picture; the
+   paper's page is empty again and its warning returns. A paper left
+   with no page at all is absent again, as the read would have it.
+   The save then stores the sheet against nobody (`released`), so a
+   later save does not put it back from the earlier one. */
+function unmatchSheet(row, where, n) {
+  const same = (a) => a.file === where.file && a.page === where.page;
+  const pages = rowPages(row);
+  const slot = pages[n - 1];
+  slot.at = (slot.at || []).filter(a => !same(a));
+  if (!slot.at.length && !(row.lost || []).includes(n)) {
+    row.lost = [...(row.lost || []), n].sort((a, b) => a - b);
+  }
+  row.joined = (row.joined || []).filter(j => !same(j));
+  if (!(row.released || []).some(same)) {
+    row.released = [...(row.released || []),
+                    { file: where.file, page: where.page }];
+  }
+  // The picture the row showed was this sheet: show the next one that
+  // has a picture of its own, if any.
+  if (row.look && row.look === where.look) {
+    const next = pages.flatMap(p => p.at || []).find(a => a.look);
+    row.look = next ? next.look : "";
+  }
+  if (!pages.some(p => (p.at || []).length)) {
+    row.scanned = false;
+    row.outcome = "absent";
+    row.look = "";
+  }
+  row.pagesMoved = true;
+  row.touched = true;
+  unplacedRows.push({ file: where.file, at: where.page,
+                      status: where.status || "unreadable",
+                      code: "", reason: "", look: where.look || "" });
+  renderMatched();
+  renderUnplaced();
+  refreshScansDirty();
+  // The viewer stays open on the paper, as it now stands.
+  if (hasPages(row)) openRowPages(row);
+  else document.getElementById("sheet").close();
 }
 
 function matchedNameCrop(row) {
@@ -5476,7 +5546,18 @@ function applyMatchTo(sheet, skill, who, n) {
   if (n === undefined) n = paper.lost[0];
   const pages = rowPages(paper);
   const shown = pages.findIndex(p => (p.at || []).length);
-  pages[n - 1].at = [{ file: sheet.file, page: sheet.at }];
+  // Marked as matched by hand, with how it was read and its picture,
+  // so the viewer can offer to unmatch it and put it back as it was.
+  pages[n - 1].at = [{ file: sheet.file, page: sheet.at, byHand: true,
+                       status: sheet.status, look: sheet.look || "" }];
+  // Unmatched from some paper earlier and matched again now: the match
+  // is the answer, so no paper still lets it go.
+  for (const r of reviewRows) {
+    if (r.released) {
+      r.released = r.released.filter(
+        x => !(x.file === sheet.file && x.page === sheet.at));
+    }
+  }
   paper.lost = paper.lost.filter(k => k !== n);
   paper.joined = (paper.joined || []).concat(
     { file: sheet.file, page: sheet.at, runPage: pages[n - 1].runPage });
