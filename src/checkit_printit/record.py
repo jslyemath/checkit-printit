@@ -797,20 +797,26 @@ def scans(path):
 
 
 def scan_corrections(path, scan_id):
-    """`{scan_page: (run_id, sid, slug)}` for a stack he has saved.
+    """`{scan_page: (run_id, sid, slug, run_page)}` for a stack he has saved.
 
     What a re-read is told, so it comes back as he left it rather
     than as the reader first guessed. Only pages that were attributed
     to somebody: a page with no student is not a correction, it is
     the absence of one.
+
+    `run_page` is which printed page it was stored as. A sheet he
+    matched by hand has none of its own, and a later save keeps it in
+    its place in the paper by this (DESIGN 31).
     """
     if not os.path.isfile(path):
         return {}
     db = connect(path)
     try:
-        return {r["scan_page"]: (r["run_id"], r["sid"], r["slug"])
+        return {r["scan_page"]: (r["run_id"], r["sid"], r["slug"],
+                                 r["run_page"])
                 for r in db.execute(
-                    "SELECT scan_page, run_id, sid, slug FROM scan_page"
+                    "SELECT scan_page, run_id, sid, slug, run_page"
+                    "  FROM scan_page"
                     " WHERE scan_id = ? AND sid IS NOT NULL", (scan_id,))}
     finally:
         db.close()
@@ -1002,6 +1008,36 @@ def progress(path):
         db.close()
 
 
+#: How a paper's scanned pages are put in order: as they were printed,
+#: then where they sit in the stack. A page stored against no printed
+#: page goes last. One copy, for the one picture `history` offers and
+#: the pages `scan_pages_of` gives the viewer.
+_PRINTED_ORDER = ("s.run_page IS NULL, s.run_page, s.scan_id, s.scan_page")
+
+
+def scan_pages_of(path, sid, slug):
+    """Every scanned page of one student's skill, by run, in printed order.
+
+    `{run_id: [{scan_id, scan_page, run_page}]}`: what the viewer opened
+    from Progress scrolls through (DESIGN 31).
+    """
+    if not os.path.isfile(path):
+        return {}
+    db = connect(path)
+    try:
+        out = {}
+        for r in db.execute(
+                "SELECT s.run_id, s.scan_id, s.scan_page, s.run_page"
+                "  FROM scan_page s WHERE s.sid = ? AND s.slug = ?"
+                " ORDER BY " + _PRINTED_ORDER, (str(sid), str(slug))):
+            out.setdefault(r["run_id"], []).append(
+                {"scan_id": r["scan_id"], "scan_page": r["scan_page"],
+                 "run_page": r["run_page"]})
+        return out
+    finally:
+        db.close()
+
+
 def history(path, sid, slug):
     """Every time this student was printed this skill, oldest first.
 
@@ -1038,14 +1074,19 @@ def history(path, sid, slug):
             # clash is the instructor's job and the grid asks him to
             # do it; guessing which page he meant is not this
             # query's.
+            #
+            # **In printed order first** (DESIGN 31): a paper of two
+            # sheets is shown by its first page that came back, and in
+            # a shuffled stack the second sheet is as likely as not to
+            # come first by stack and page.
             "       (SELECT s.scan_id FROM scan_page s"
             "         WHERE s.run_id = p.run_id AND s.sid = p.sid"
             "           AND s.slug = p.slug"
-            "         ORDER BY s.scan_id, s.scan_page LIMIT 1) AS scan_id,"
+            "         ORDER BY " + _PRINTED_ORDER + " LIMIT 1) AS scan_id,"
             "       (SELECT s.scan_page FROM scan_page s"
             "         WHERE s.run_id = p.run_id AND s.sid = p.sid"
             "           AND s.slug = p.slug"
-            "         ORDER BY s.scan_id, s.scan_page LIMIT 1) AS scan_page"
+            "         ORDER BY " + _PRINTED_ORDER + " LIMIT 1) AS scan_page"
             "  FROM printed p"
             "  JOIN run r ON r.run_id = p.run_id"
             "  LEFT JOIN attempt a"

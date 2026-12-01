@@ -1945,29 +1945,76 @@ function hidePeek() {
   }, 80);
 }
 
-/* The whole scanned page, when the square is not enough context.
+/* Every page of a paper, whole, one under another (DESIGN 31).
 
-   One request per look, and no caching: he opens one or two in a
-   stack of sixty, and a cache of full-page JPEGs is memory spent
-   on pages nobody came back to. */
-async function openSheet(row, where) {
+   `pages` is `[{n, at: [{file, page}]}]` in printed order -- the shape
+   Scans' rows and Progress's papers both carry. The box it opens in
+   already scrolled inside one page, so a paper of two sheets is the
+   second page below the first, and he scrolls down to it as he would
+   in a PDF. A page that did not come back is a line saying so, in its
+   place. A page fed through twice shows both copies.
+
+   One request per page, and no caching: he opens one or two papers in
+   a stack of sixty, and a cache of full-page JPEGs is memory spent on
+   pages nobody came back to. */
+function openPages(row, pages) {
   const box = document.getElementById("sheet");
+  const who = row.name || row.sid;
   document.getElementById("sheet-title").textContent =
-    `${row.name || row.sid} \u2014 ${row.skill}`;
-  document.getElementById("sheet-where").textContent = "loading\u2026";
-  const image = document.getElementById("sheet-image");
-  image.removeAttribute("src");
-  if (!box.open) box.showModal();
-  const out = await api("/api/scan/sheet", where);
-  if (!out) {
-    document.getElementById("sheet-where").textContent =
-      "that page could not be opened.";
-    return;
+    `${who} \u2014 ${row.skill}`;
+  const lost = pages.filter(p => !(p.at || []).length).length;
+  const one = pages.length === 1 && (pages[0].at || []).length === 1;
+  // One page: where it is, as this line has always said. More: how
+  // many, and how many of them are not here; each says where it is.
+  document.getElementById("sheet-where").textContent = one
+    ? `${pages[0].at[0].file}, page ${pages[0].at[0].page} of that file`
+    : `${pages.length} pages` + (lost ? `, ${lost} did not come back` : "");
+  const holder = document.getElementById("sheet-holder");
+  holder.textContent = "";
+  for (const p of pages) {
+    const copies = p.at || [];
+    if (!copies.length) {
+      const gone = document.createElement("div");
+      gone.className = "sheet-page lost muted";
+      gone.textContent = `Page ${p.n} did not come back`;
+      holder.appendChild(gone);
+      continue;
+    }
+    copies.forEach((where, i) => {
+      const figure = document.createElement("figure");
+      figure.className = "sheet-page";
+      if (!one) {
+        const say = document.createElement("figcaption");
+        say.className = "muted";
+        say.textContent = `Page ${p.n} \u00b7 ${where.file}, page ${where.page}`
+          + (copies.length > 1 ? ` (copy ${i + 1})` : "");
+        figure.appendChild(say);
+      }
+      const img = document.createElement("img");
+      img.alt = `page ${p.n} of ${who}'s ${row.skill}`;
+      figure.appendChild(img);
+      holder.appendChild(figure);
+      api("/api/scan/sheet", where).then(out => {
+        if (out) img.src = out.image;
+        else img.replaceWith(document.createTextNode(
+          "that page could not be opened."));
+      });
+    });
   }
-  document.getElementById("sheet-where").textContent =
-    `${out.file}, page ${out.page} of that file`;
-  image.src = out.image;
-  image.alt = `the whole of ${row.name || row.sid}'s ${row.skill}`;
+  holder.scrollTop = 0;
+  if (!box.open) box.showModal();
+}
+
+/* A Scans row's pages, for `openPages`. Every row carries them now; a
+   row from a read made before 2026-12-01 had only its sheet's copies. */
+function rowPages(row) {
+  return row.pages || [{ n: 1, at: row.at || [] }];
+}
+
+/* Whether a row has anything to open. A paper that never came back
+   has no page to show, so its pictures are not buttons. */
+function hasPages(row) {
+  return rowPages(row).some(p => (p.at || []).length);
 }
 
 // --------------------------------------------------------- the drill-in --
@@ -2202,12 +2249,16 @@ function paperShot(paper) {
   return button;
 }
 
-async function openCellSheet(paper) {
+/* Every page of the paper, not only the one in the thumbnail. The
+   thumbnail is its first page that came back, in printed order. */
+function openCellSheet(paper) {
   const { student, skill } = cellOpen;
-  await openSheet(
+  openPages(
     { name: displayName(student, "progress") || student.sid,
       skill: skill.slug },
-    { file: paper.scan, page: paper.scanPage });
+    paper.pages && paper.pages.length
+      ? paper.pages
+      : [{ n: 1, at: [{ file: paper.scan, page: paper.scanPage }] }]);
 }
 
 /* ---- the app's one choice control: the track (DESIGN 26.6) ----------
@@ -4253,10 +4304,16 @@ function sureDial(row) {
     // picture, because the box is probably sitting there plainly
     // ticked. Both show no dial -- a dial at 0 said "I read this
     // and it is as doubtful as a reading gets", which neither is.
-    box.title = row.scanned
-      ? "the paper is here, but no grading box could be found on it "
-        + "to read -- look at the Box column"
-      : "nothing was scanned, so there is nothing to read";
+    // A third: the paper is here and its first sheet, the one with
+    // the box, is not (DESIGN 31). Nothing to read, and the page that
+    // did come back is in the Box column to mark it from.
+    box.title = !row.scanned
+      ? "nothing was scanned, so there is nothing to read"
+      : (row.lost || []).includes(1)
+      ? "the sheet with the grading box did not come back, so there is "
+        + "nothing to read -- look at the page in the Box column"
+      : "the paper is here, but no grading box could be found on it "
+        + "to read -- look at the Box column";
     return box;
   }
   const outOfTen = Math.round(row.sure * 10);
@@ -4325,9 +4382,14 @@ function countReview() {
  *
  * `saved` is the outcome the server has, not a boolean: changing a
  * paper from passed to failed has to count as dirty again, and a
- * boolean would call it clean. */
+ * boolean would call it clean.
+ *
+ * `pagesMoved`: a sheet was matched by hand into this paper since the
+ * last save (DESIGN 31). The mark may be the one already saved, and
+ * the sheet still has to be written. */
 function unsavedReview() {
-  return reviewRows.filter(r => r.outcome && r.outcome !== r.saved);
+  return reviewRows.filter(r => r.outcome
+    && (r.outcome !== r.saved || r.pagesMoved));
 }
 
 //: Papers nobody has answered yet. Nothing can be written while any
@@ -4411,15 +4473,13 @@ async function saveScans() {
        *
        * So the student travels too, and the server accepts it only
        * where the print record says that student was handed that
-       * skill in that run. `file` and `page` come along for a page
-       * matched by hand, which has no row in the server's read to be
-       * found by id. */
+       * skill in that run. `joined` carries the sheets he matched by
+       * hand into this paper, which have no page in the server's read
+       * to be found by (DESIGN 31). */
       decisions: rows.map(r => ({
         id: r.id, outcome: r.outcome,
         sid: r.sid, skill: r.skill, run: r.run,
-        file: (r.at && r.at[0] && r.at[0].file) || "",
-        page: (r.at && r.at[0] && r.at[0].page) || 0,
-        byHand: Boolean(r.byHand),
+        joined: r.joined || [],
       })) });
   } catch (err) {
     // The one failure worth spelling out: the server was restarted
@@ -4430,7 +4490,10 @@ async function saveScans() {
     toast(err.message || "could not save", true);
     return;
   }
-  for (const row of rows) row.saved = row.outcome;
+  for (const row of rows) {
+    row.saved = row.outcome;
+    row.pagesMoved = false;
+  }
   reviewNote(out);
   countReview();
   toast(out.saved === 1 ? "1 result saved" : `${out.saved} results saved`);
@@ -4579,13 +4642,23 @@ function cropOf(src, alt, row) {
   img.src = src;
   img.alt = alt;
   img.loading = "lazy";
-  const where = (row.at || [])[0];
-  peekable(img, src, where ? "click for the whole page" : alt);
-  if (where) {
-    img.classList.add("openable");
-    img.onclick = () => openSheet(row, where);
-  }
+  opensPaper(img, src, alt, row);
   return img;
+}
+
+/* A picture on a Scans row: hover to see it larger, click for every
+   page of the paper. One function for every picture a row has -- the
+   box, the name, the id, and the page shown when the box's sheet did
+   not come back -- so they cannot come to open different things. */
+function opensPaper(img, large, alt, row) {
+  const open = hasPages(row);
+  peekable(img, large, !open ? alt
+    : rowPages(row).length > 1 ? "click for every page"
+    : "click for the whole page");
+  if (open) {
+    img.classList.add("openable");
+    img.onclick = () => openPages(row, rowPages(row));
+  }
 }
 
 function matchedNameCrop(row) {
@@ -4601,6 +4674,20 @@ function matchedNameCrop(row) {
      needs no ringing. */
   if (row.byId) img.classList.add("wantslook");
   return img;
+}
+
+/* The warning glyph a row wears, with what is wrong behind it. One
+   builder for every such flag on the matched table -- two papers
+   claiming one student, a paper short of a page -- so they look and
+   read alike. */
+function rowFlag(says) {
+  const flag = document.createElement("span");
+  flag.className = "rowflag";
+  flag.appendChild(icon("warn"));
+  flag.title = says;
+  flag.setAttribute("role", "img");
+  flag.setAttribute("aria-label", says);
+  return flag;
 }
 
 /* The name the index gives, and a way to say it is the wrong one.
@@ -4623,15 +4710,10 @@ function matchedNameCell(row, td, column) {
      follows a row through any sort and disappears by itself the
      moment the clash is resolved. */
   if (row.clash) {
-    const flag = document.createElement("span");
-    flag.className = "clashflag";
-    flag.appendChild(icon("warn"));
-    flag.title = `Another paper from ${row.assessment || "this assessment"} `
-               + `is also matched to ${row.name} for ${row.skill}. `
-               + `One of the two is somebody else's.`;
-    flag.setAttribute("role", "img");
-    flag.setAttribute("aria-label", flag.title);
-    wrap.appendChild(flag);
+    wrap.appendChild(rowFlag(
+      `Another paper from ${row.assessment || "this assessment"} `
+      + `is also matched to ${row.name} for ${row.skill}. `
+      + `One of the two is somebody else's.`));
   }
 
   /* A paper printed with nobody's name on it -- a spare, or any
@@ -4699,7 +4781,11 @@ function armRematch(id) {
 
 function matchedBoxCell(row) {
   const crops = row.crops || [];
-  if (!crops.length) return noPaper();
+  /* Which pages of the paper did not come back (DESIGN 31). Only on a
+     paper that is here at all: one that never came back is the
+     absent row, which says so in its own way. */
+  const lost = row.scanned ? (row.lost || []) : [];
+  if (!crops.length && !row.look && !lost.length) return noPaper();
   const box = document.createElement("span");
   box.className = "matched-box";
   // Usually one. Two when the sheet went through the copier twice,
@@ -4714,15 +4800,26 @@ function matchedBoxCell(row) {
     img.src = (row.shots || [])[i] || crop;
     img.alt = `the grading box on ${row.name || row.sid}'s ${row.skill}`;
     img.loading = "lazy";
-    const where = (row.at || [])[i];
-    peekable(img, crop,
-             where ? "click for the whole page" : "the grading box, close up");
-    if (where) {
-      img.classList.add("openable");
-      img.onclick = () => openSheet(row, where);
-    }
+    opensPaper(img, crop, "the grading box, close up", row);
     box.appendChild(img);
   });
+  // The sheet with the box did not come back, so there is no box to
+  // show. The first sheet that did is what he marks it from.
+  if (!crops.length && row.look) {
+    const img = document.createElement("img");
+    img.src = row.look;
+    img.alt = `the first page of ${row.name || row.sid}'s ${row.skill} `
+            + `that came back`;
+    img.loading = "lazy";
+    opensPaper(img, row.look, img.alt, row);
+    box.appendChild(img);
+  }
+  if (lost.length) {
+    const of = rowPages(row).length;
+    box.appendChild(rowFlag(lost.length === 1
+      ? `Page ${lost[0]} of ${of} did not come back.`
+      : `Pages ${lost.join(" and ")} of ${of} did not come back.`));
+  }
   return box;
 }
 
@@ -4955,12 +5052,12 @@ function unplacedLook(row) {
   img.loading = "lazy";
   peekable(img, row.look, "click for the whole page");
   img.classList.add("openable");
-  // `openSheet` wants something to put in its title. An unplaced page
+  // `openPages` wants something to put in its title. An unplaced page
   // has no student and no skill, so it is named by where it is --
   // which is all anybody knows about it.
-  img.onclick = () => openSheet(
+  img.onclick = () => openPages(
     { name: row.file, skill: `page ${row.at}` },
-    { file: row.file, page: row.at });
+    [{ n: 1, at: [{ file: row.file, page: row.at }] }]);
   return img;
 }
 
@@ -5203,6 +5300,11 @@ function openMatchTo(row) {
   const box = document.getElementById("rematch-box");
   box.hidden = false;
   drawMatchTo();
+  // The panel sits above the Papers table and this button is in the
+  // table below it, so it opened out of sight: a click that did
+  // nothing visible (seen 2026-12-01). Its first step has no field to
+  // focus, which is what brings the re-match panel into view.
+  box.scrollIntoView({ block: "nearest" });
 }
 
 function drawMatchTo() {
@@ -5239,6 +5341,37 @@ function drawMatchTo() {
       many.textContent = `${rematchPool[name].length} took it`;
       b.append(label, many);
       b.onclick = () => { matchTo.skill = name; drawMatchTo(); };
+      list.appendChild(b);
+    }
+    return;
+  }
+
+  // The third step, only when the student's paper is short of more
+  // than one page: which of them this sheet is (DESIGN 31).
+  if (matchTo.paper) {
+    const { who, paper } = matchTo;
+    document.getElementById("rematch-ask").textContent =
+      `Which page of ${who.name}'s ${skill} is it?`;
+    field.hidden = true;
+    const list = document.getElementById("rematch-list");
+    list.textContent = "";
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "rematch-back";
+    back.textContent = `← not ${who.name}`;
+    back.onclick = () => { matchTo.paper = null; drawMatchTo(); };
+    list.appendChild(back);
+    for (const n of paper.lost) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "rematch-pick";
+      const label = document.createElement("span");
+      label.textContent = `Page ${n}`;
+      const of = document.createElement("span");
+      of.className = "muted";
+      of.textContent = `of ${rowPages(paper).length}`;
+      b.append(label, of);
+      b.onclick = () => applyMatchTo(row, skill, who, n);
       list.appendChild(b);
     }
     return;
@@ -5302,45 +5435,68 @@ function closeMatchTo() {
   document.getElementById("rematch-ask").textContent = "Whose paper is this?";
 }
 
-/* The page becomes a row in the matched table.
+/* The sheet joins the paper it belongs to (DESIGN 31).
  *
- * With no box crop: the reader never found an anchor on this page --
- * that is why it is here -- so there was nothing to cut a square out
- * of. The Box column shows a dash and the mark gets made from the
- * preview, which is what the Preview column is for. `sure` is null
- * for the same reason: nothing was read, so there is nothing to be
- * sure about, and the dial says `n/a` rather than claiming a figure.
+ * Not a row of its own. The paper already has one -- the people
+ * offered are those with a row for this skill -- and two rows for one
+ * paper were two marks for one skill, the later saved over the
+ * earlier. The sheet fills the page of that paper that did not come
+ * back, leaves the unplaced table, and the row's warning follows.
+ * When the paper is short of more than one page the panel asks which
+ * this is (`n`), rather than guessing.
+ *
+ * It was never placed, so nothing was cut from it and nothing read. A
+ * paper that was down as absent came back after all: its "absent" is
+ * cleared and it waits for a mark, made from the page. When the box's
+ * sheet is still not here, the Box column shows this sheet instead.
  */
-function applyMatchTo(row, skill, who) {
-  reviewRows.push({
-    id: `hand-${row.file}-${row.at}`,
-    // The page's own code said nothing usable, so the run is the
-    // stack's. With one job that is the only answer; with several the
-    // skill picked narrows it, and the server checks it either way.
-    run: row.run || (data_runs()[0] || 0),
-    page: row.page || 0,
-    sid: who.sid, name: who.name,
-    sort_last: who.sort_last, sort_first: who.sort_first,
-    section: who.section, skill,
-    scanned: true, sure: null,
-    crops: [], shots: [], nameCrop: "",
-    at: [{ file: row.file, page: row.at }],
-    read: "", reads: [], ink: 0, beside: 0,
-    outcome: "", recorded: "",
-    byHand: true, touched: true,
-  });
+function applyMatchTo(sheet, skill, who, n) {
+  const named = `${who.name}'s ${skill}`;
+  // The page's own code named a job, when it could be read at all;
+  // otherwise any job in the stack, and two would be a question.
+  const papers = reviewRows.filter(r => r.sid === who.sid
+    && r.skill === skill && (!sheet.run || r.run === sheet.run));
+  const short = papers.filter(r => (r.lost || []).length);
+  if (short.length !== 1) {
+    toast(!papers.length ? `${who.name} has no ${skill} paper in this stack.`
+      : !short.length ? `${named} already has every page. If one of them `
+                        + `is not theirs, re-match that one first.`
+      : `${who.name} has ${short.length} ${skill} papers short of a page `
+        + `here, so which this belongs to is not clear. Nothing was matched.`,
+      true);
+    return;
+  }
+  const paper = short[0];
+  if (n === undefined && paper.lost.length > 1) {
+    matchTo.who = who;
+    matchTo.paper = paper;
+    drawMatchTo();
+    return;
+  }
+  if (n === undefined) n = paper.lost[0];
+  const pages = rowPages(paper);
+  const shown = pages.findIndex(p => (p.at || []).length);
+  pages[n - 1].at = [{ file: sheet.file, page: sheet.at }];
+  paper.lost = paper.lost.filter(k => k !== n);
+  paper.joined = (paper.joined || []).concat(
+    { file: sheet.file, page: sheet.at, runPage: pages[n - 1].runPage });
+  if (!(paper.crops || []).length && sheet.look
+      && (shown < 0 || n - 1 < shown)) {
+    paper.look = sheet.look;
+  }
+  if (!paper.scanned) {
+    paper.scanned = true;
+    paper.outcome = "";
+  }
+  paper.pagesMoved = true;
+  paper.touched = true;
   unplacedRows = unplacedRows.filter(
-    u => !(u.file === row.file && u.at === row.at));
+    u => !(u.file === sheet.file && u.at === sheet.at));
   closeMatchTo();
   renderMatched();
   renderUnplaced();
   refreshScansDirty();
 }
-
-//: The run numbers in the stack, for a hand-matched page that has no
-//: code of its own to say which job it belongs to.
-let scanRunNumbers = [];
-function data_runs() { return scanRunNumbers; }
 
 /* The assessment, and the re-scan mark when this paper has been
  * graded before and has come back.
@@ -5551,7 +5707,6 @@ function renderScan(data) {
   document.getElementById("scan-count").textContent = "";
 
   unplacedRows = data.unplaced || [];
-  scanRunNumbers = (data.runs || []).map(r => r.no);
   renderUnplaced();
 
   const jobs = document.getElementById("scan-jobs");

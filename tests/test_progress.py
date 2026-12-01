@@ -223,6 +223,46 @@ class TestTheGrid:
 
 # -------------------------------------------------------- the drill-in ----
 
+class TestEveryPageOfAPaper:
+    """`_paper_pages`: what the viewer scrolls through from Progress
+    (DESIGN 31) -- every printed page of the paper, in order, with a
+    gap where one did not come back, in the shape Scans' rows carry."""
+
+    @staticmethod
+    def index():
+        from checkit_printit import pageindex
+        page = lambda n, sheet: pageindex.Page(  # noqa: E731
+            page=n, kind="student", sid="001", slug="FCP", vseed="100",
+            sheet=sheet)
+        return pageindex.Index(run_id=1, pages={7: page(7, 1),
+                                                8: page(8, 2)})
+
+    def test_a_lost_first_sheet_is_a_gap_in_its_place(self):
+        found = [{"scan_id": "s.pdf", "scan_page": 3, "run_page": 8}]
+        assert gui_mod._paper_pages(self.index(), 7, found) == [
+            {"n": 1, "runPage": 7, "at": []},
+            {"n": 2, "runPage": 8, "at": [{"file": "s.pdf", "page": 3}]}]
+
+    def test_a_paper_recorded_by_its_second_page_still_starts_at_one(self):
+        """No attempt page (recorded by hand), only what was stored."""
+        found = [{"scan_id": "s.pdf", "scan_page": 3, "run_page": 8}]
+        assert [p["runPage"] for p in
+                gui_mod._paper_pages(self.index(), None, found)] == [7, 8]
+
+    def test_a_page_stored_against_no_printed_page_is_not_hidden(self):
+        """A sheet matched by hand before 2026-12-01 was stored with no
+        page of the paper. It still goes in the viewer, last."""
+        found = [{"scan_id": "s.pdf", "scan_page": 2, "run_page": 7},
+                 {"scan_id": "s.pdf", "scan_page": 9, "run_page": None}]
+        assert gui_mod._paper_pages(self.index(), 7, found)[-1] == {
+            "n": 3, "runPage": None, "at": [{"file": "s.pdf", "page": 9}]}
+
+    def test_with_no_index_it_is_what_was_stored(self):
+        found = [{"scan_id": "s.pdf", "scan_page": 2, "run_page": 7}]
+        assert gui_mod._paper_pages(None, 7, found) == [
+            {"n": 1, "runPage": 7, "at": [{"file": "s.pdf", "page": 2}]}]
+
+
 class TestTheDrillIn:
     def test_it_lists_every_printing(self, course):
         out = gui_mod.api_progress_cell(course, {"sid": "001",

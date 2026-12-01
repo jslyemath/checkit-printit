@@ -106,6 +106,20 @@ def test_one_table_one_name_pair_one_dock(js):
     assert re.findall(r'getElementById\("[^"]+"\)\.hidden\s*=\s*!?open', js) == []
 
 
+def test_one_page_viewer_one_row_flag(js, css):
+    """A paper's pages, whole, are shown by `openPages` alone (DESIGN 31):
+    it is the only thing that fills `#sheet-holder` and the only full-size
+    fetch of a scanned page -- the other fetch is Progress's thumbnail.
+    Scans' pictures open it through `opensPaper`. A row's warning glyph is
+    `rowFlag`, which the clash flag and the missing-page flag share."""
+    assert len(re.findall(r"function openPages\(", js)) == 1
+    assert len(re.findall(r'getElementById\("sheet-holder"\)', js)) == 1
+    assert len(re.findall(r'api\("/api/scan/sheet"', js)) == 2
+    assert len(re.findall(r"thumb:\s*true", js)) == 1
+    assert len(re.findall(r'className\s*=\s*"rowflag"', js)) == 1
+    assert "clashflag" not in js + css
+
+
 def test_every_table_is_the_shared_table(js, html):
     """Every table is a `makeTable` (DESIGN 24, 26.2). Each `<table>` in
     the page is named by some table's `el`, and a table made in script is

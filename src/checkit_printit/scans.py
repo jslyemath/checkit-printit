@@ -1319,6 +1319,13 @@ def read_page(image, resolve, anchors_for=None, want=(), candidates=()):
     if want and anchors_for:
         out.update(_cuts(image, entry, page, symbols,
                          anchors_for(run_no), want, candidates))
+    # A later sheet of a paper carries no box, so when its first sheet
+    # did not come back the row has nothing to show but the sheet
+    # itself (DESIGN 31). Kept for those alone: a first sheet's row
+    # shows its box, and a picture of every page would be memory spent
+    # on pages nobody looks at this way.
+    if look and entry.box is None:
+        out.setdefault("cuts", {}).update(look["cuts"])
     return out
 
 

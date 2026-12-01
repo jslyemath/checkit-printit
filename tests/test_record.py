@@ -791,7 +791,7 @@ class TestWhatAScanHoldsAndWhereItCameFrom:
         record.note_scan_pages(db, "stack.pdf", [
             (1, "out-1", "806000002", "W1")])
         assert record.scan_corrections(db, "stack.pdf") == {
-            1: ("out-1", "806000002", "W1")}
+            1: ("out-1", "806000002", "W1", None)}
 
     def test_a_stack_nothing_imported_is_skipped(self, db):
         """A read from before scans were recorded. There is no file
@@ -837,7 +837,17 @@ class TestBringingAStackBackAsHeLeftIt:
         record.note_scan_pages(db, "stack.pdf", [
             (1, "out-1", "806000002", "W1")])
         assert record.scan_corrections(db, "stack.pdf")[1] == (
-            "out-1", "806000002", "W1")
+            "out-1", "806000002", "W1", None)
+
+    def test_it_gives_back_the_page_of_the_paper_too(self, db):
+        """A sheet matched by hand has no printed page of its own; the
+        one it was stored as is what keeps it in order in an email
+        after a later save (DESIGN 31)."""
+        write(db, run_id="out-1", date="2026-09-18")
+        record.add_scan(db, "stack.pdf", "aaa", "DOC1.pdf", 2, 900)
+        record.note_scan_pages(db, "stack.pdf", [
+            (1, "out-1", "806000002", "W1", 7)])
+        assert record.scan_corrections(db, "stack.pdf")[1][3] == 7
 
     def test_a_page_with_nobody_on_it_is_not_a_correction(self, db):
         """The absence of an answer is not an answer to restore."""
@@ -893,6 +903,23 @@ class TestADecisionFindingItsOwnPage:
         rows = record.history(db, "806000001", "W1")
         assert len(rows) == 1
         assert rows[0]["scan_page"] in (4, 7)
+
+    def test_a_paper_of_two_sheets_shows_its_first_printed_page(self, db):
+        """A shuffled stack put the second sheet (printed page 8) before
+        the first (printed page 7). The picture is the first that came
+        back in printed order, not in stack order (DESIGN 31)."""
+        self.stacked(db, [(3, "out-1", "806000001", "W1", 8),
+                          (5, "out-1", "806000001", "W1", 7)])
+        assert record.history(db, "806000001", "W1")[0]["scan_page"] == 5
+
+    def test_every_page_of_a_paper_in_printed_order(self, db):
+        """What the viewer opened from Progress scrolls through."""
+        self.stacked(db, [(3, "out-1", "806000001", "W1", 8),
+                          (5, "out-1", "806000001", "W1", 7),
+                          (6, "out-1", "806000002", "W1", 9)])
+        assert record.scan_pages_of(db, "806000001", "W1") == {"out-1": [
+            {"scan_id": "stack.pdf", "scan_page": 5, "run_page": 7},
+            {"scan_id": "stack.pdf", "scan_page": 3, "run_page": 8}]}
 
     def test_each_student_gets_their_own_page(self, db):
         """Two papers from one run, in one stack. Looking up by run

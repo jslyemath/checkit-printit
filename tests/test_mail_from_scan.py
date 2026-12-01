@@ -15,6 +15,9 @@ was cut from, the test knows which printed page that image was rendered
 from, and the name on that page is read as text from the PDF that TeX
 wrote. Nothing the program worked out along the way is used to judge it.
 
+One skill runs to two sheets, the way mat-106's FCP does, and the stack
+loses or smudges a sheet of three of those papers (DESIGN 31).
+
 Google is replaced where the request leaves the machine: `urlopen`,
 which `form.call` looks up each time. The form's address is at
 `example.invalid`, which cannot resolve, so even an unreplaced call
@@ -70,7 +73,7 @@ BY_SHOWN = {_shown(s): s for s in STUDENTS}
 #: (name printed on the paper, skill) -> (whose it turned out to be, mark).
 #: Quill and Rune swapped AD papers, so each wrote on the other's and he
 #: re-matches both on Scans. Sable's SU is his "?", left out of the
-#: email. Tansy's AD and all of Vetch's never came back.
+#: email. All of Vetch's never came back.
 WHAT_HAPPENED = {
     ("Quill Abacus", "AD"): ("Rune Bellows", "failed"),
     ("Rune Bellows", "AD"): ("Quill Abacus", "passed"),
@@ -78,14 +81,27 @@ WHAT_HAPPENED = {
     ("Rune Bellows", "SU"): ("Rune Bellows", "passed"),
     ("Sable Cogwheel", "AD"): ("Sable Cogwheel", "passed"),
     ("Sable Cogwheel", "SU"): ("Sable Cogwheel", "queried"),
+    ("Tee Dovetail", "AD"): ("Tee Dovetail", "failed"),
     ("Tee Dovetail", "SU"): ("Tee Dovetail", "passed"),
 }
 
-#: The sheet whose footer code is smudged, so he matches it by hand.
-SMUDGED = ("Quill Abacus", "SU")
+#: Sheets of papers somebody sat that never came back: (name printed,
+#: skill, which sheet of the paper). Rune's AD, which Quill wrote on,
+#: lost its first sheet, the one with the box; Sable's AD lost its
+#: second -- the case that once recorded her pass as "absent".
+LOST = {("Rune Bellows", "AD", 1), ("Sable Cogwheel", "AD", 2)}
+
+#: Sheets whose footer code is smudged, so he matches them by hand: a
+#: one-sheet paper, and the second sheet of a two-sheet one.
+SMUDGED = {("Quill Abacus", "SU", 1), ("Tee Dovetail", "AD", 2)}
 
 #: Later, he settles Sable's "?" as a pass.
 SETTLED = {("Sable Cogwheel", "SU"): ("Sable Cogwheel", "passed")}
+
+#: What the plan warns about: papers short of a sheet, and whose email
+#: goes without it.
+SHORT = {"Quill Abacus": "AD has 1 of 2 pages",
+         "Sable Cogwheel": "AD has 1 of 2 pages"}
 
 #: The template saved on Settings, every field a student would notice.
 SUBJECT = "{{assessment}} for {{name}}"
@@ -98,8 +114,7 @@ WORDS = {"passed": "Pass", "failed": "Not yet"}
 
 #: AD's print template, with a second sheet, broken the way mat-106's
 #: FCP breaks its own: `\newpage`, then the continuation style, which
-#: prints no grading box. A paper that runs to two sheets is the case
-#: that once lost its second page (DESIGN 21).
+#: prints no grading box.
 TWO_SHEETS = r"""\setvseed{\VAR{seed}}
 \skillheader{AD}
 
@@ -171,6 +186,15 @@ def _what_each_page_says(text):
             for page, (name, version) in seen.items()}
 
 
+def _which_sheet(printed):
+    """`{page: n}`: which sheet of its paper each printed page is."""
+    out, count = {}, {}
+    for page in sorted(printed):
+        count[printed[page]] = count.get(printed[page], 0) + 1
+        out[page] = count[printed[page]]
+    return out
+
+
 def _fingerprint(doc, n):
     """One page, drawn small: the same image gives the same bytes."""
     bitmap = doc[n - 1].render(scale=0.2).to_pil().convert("L")
@@ -199,13 +223,11 @@ def _wait(worker, what, seconds=300):
     assert not worker.error, worker.error
 
 
-def _as_the_page_sends(row, sid, outcome):
+def _as_the_page_sends(row, sid, outcome, joined=()):
     """One decision, shaped as `saveScans` in app.js shapes it."""
     return {"id": row["id"], "outcome": outcome, "sid": sid,
             "skill": row["skill"], "run": row["run"],
-            "file": (row["at"][0]["file"] if row["at"] else ""),
-            "page": (row["at"][0]["page"] if row["at"] else 0),
-            "byHand": False}
+            "joined": list(joined)}
 
 
 # ---------------------------------------------------------- the chain --
@@ -270,19 +292,23 @@ def chain(bank_dir, tmp_path_factory):
             {n: main[n - 1].get_textpage().get_text_range()
              for n in index.pages})
         main.close()
+        sheet = _which_sheet(printed)
 
         # -- the stack that came back: shuffled, two files, a blank ----
-        # Only the papers somebody sat. Which ones those are is decided
-        # from the words on the page, not from the index.
+        # Only the sheets of papers somebody sat, less the lost ones.
+        # Which those are is decided from the words on the page, not
+        # from the index.
         came_back = [n for n in sorted(printed)
-                     if printed[n] in WHAT_HAPPENED]
+                     if printed[n] in WHAT_HAPPENED
+                     and (*printed[n], sheet[n]) not in LOST]
         rng = random.Random(5)
         rng.shuffle(came_back)
         images = scanned_images(os.path.join(out, "main.pdf"), came_back, rng)
-        # One sheet whose footer is smudged, so the reader cannot place
-        # it and he matches it by hand.
-        smudged = next(p for p in came_back if printed[p] == SMUDGED)
-        _smudge_footer(images[came_back.index(smudged)])
+        # Sheets whose footer is smudged, so the reader cannot place
+        # them and he matches them by hand.
+        smudged = [p for p in came_back if (*printed[p], sheet[p]) in SMUDGED]
+        for p in smudged:
+            _smudge_footer(images[came_back.index(p)])
         images.insert(4, blank_like(images[0], rng))
         came_back.insert(4, None)
         half = len(images) // 2
@@ -304,40 +330,44 @@ def chain(bank_dir, tmp_path_factory):
             name = stored[0] if k < half else stored[1]
             truth[(name, k + 1 if k < half else k - half + 1)] = run_page
 
-        # -- decide every paper as he would, holding it ----------------
-        # Each row is marked by what is on the paper in his hand (the
-        # test's own knowledge), not by whose the reader said it was.
-        # A second sheet comes up as a row of its own with nothing
-        # read, and Save waits until it is marked, so it is marked as
-        # its paper is (ROADMAP, "A second sheet is a paper of its own").
         review = gui_mod.SCANNING.result["review"]
-        decided = {}
-        for row in review:
-            if not row["scanned"]:
-                decided[row["id"]] = (row["sid"], "absent")
-                continue
-            at = row["at"][0]
-            seen = printed[truth[(at["file"], at["page"])]]
-            owner, mark = WHAT_HAPPENED[seen]
-            decided[row["id"]] = (BY_SHOWN[owner]["sid"], mark)
-        # A sheet the reader could not place he matches by hand, as
-        # `applyMatchTo` in app.js does: the run is the stack's.
         unplaced = gui_mod.SCANNING.result["unplaced"]
-        stack_run = gui_mod.SCANNING.result["runs"][0]["no"]
-        by_hand = []
-        for sheet in unplaced:
-            seen = printed.get(truth[(sheet["file"], sheet["at"])])
-            if seen is None:
+
+        # -- the sheets he matches by hand, as `applyMatchTo` does -----
+        # Skill, then student; the sheet joins that student's paper of
+        # that skill, in the one page it is short of.
+        joined = {}
+        for loose in unplaced:
+            page = truth[(loose["file"], loose["at"])]
+            if page is None:
                 continue                                  # the blank
+            name, skill = printed[page]
+            owner = BY_SHOWN[WHAT_HAPPENED[(name, skill)][0]]["sid"]
+            (paper,) = [r for r in review if r["sid"] == owner
+                        and r["skill"] == skill and r["lost"]]
+            (n,) = paper["lost"]
+            # The page it fills is the one he is holding.
+            assert paper["pages"][n - 1]["runPage"] == page
+            joined.setdefault(paper["id"], []).append(
+                {"file": loose["file"], "page": loose["at"],
+                 "runPage": page})
+
+        # -- decide every paper as he would, holding it ----------------
+        # Marked by what is on the paper in his hand (the test's own
+        # knowledge), not by whose the reader said it was. A paper with
+        # nothing in hand is absent, as the page has it already.
+        decided = []
+        for row in review:
+            held = ([p["at"][0] for p in row["pages"] if p["at"]]
+                    + joined.get(row["id"], []))
+            if not held:
+                decided.append(_as_the_page_sends(row, row["sid"], "absent"))
+                continue
+            seen = printed[truth[(held[0]["file"], held[0]["page"])]]
             owner, mark = WHAT_HAPPENED[seen]
-            by_hand.append({
-                "id": f"hand-{sheet['file']}-{sheet['at']}",
-                "outcome": mark, "sid": BY_SHOWN[owner]["sid"],
-                "skill": seen[1], "run": sheet["run"] or stack_run,
-                "file": sheet["file"], "page": sheet["at"], "byHand": True})
-        gui_mod.api_scan_save(course, {"decisions": [
-            _as_the_page_sends(row, *decided[row["id"]]) for row in review]
-            + by_hand})
+            decided.append(_as_the_page_sends(
+                row, BY_SHOWN[owner]["sid"], mark, joined.get(row["id"], [])))
+        gui_mod.api_scan_save(course, {"decisions": decided})
 
         # -- Settings: the template; then the send ---------------------
         gui_mod.api_email_template_save(
@@ -353,10 +383,10 @@ def chain(bank_dir, tmp_path_factory):
         # -- later: he settles Sable's "?", saves, sends again ---------
         # The page sends only the rows that changed since the last save
         # (`unsavedReview` in app.js), so this save carries one row.
-        sable = (BY_SHOWN["Sable Cogwheel"]["sid"], "queried")
+        sable = BY_SHOWN["Sable Cogwheel"]["sid"]
         gui_mod.api_scan_save(course, {"decisions": [
-            _as_the_page_sends(row, row["sid"], "passed")
-            for row in review if decided[row["id"]] == sable]})
+            _as_the_page_sends(row, sable, "passed") for row in review
+            if row["sid"] == sable and row["skill"] == "SU"]})
         replan = gui_mod.api_email_plan(course, {"id": run_id})
         gui_mod.api_email_send(course, {"id": run_id})
         _wait(gui_mod.MAILING, "sending again")
@@ -369,8 +399,9 @@ def chain(bank_dir, tmp_path_factory):
                 looks[_fingerprint(doc, n)] = (name, n)
             doc.close()
 
-        yield dict(printed=printed, truth=truth, looks=looks,
+        yield dict(printed=printed, sheet=sheet, truth=truth, looks=looks,
                    stored=stored, came_back=came_back, plan=plan,
+                   review=review,
                    unplaced=[truth[(s["file"], s["at"])] for s in unplaced],
                    smudged=smudged,
                    mail=first_mail, replan=replan,
@@ -426,6 +457,14 @@ def _pages_in(chain, mail):
         pdf.close()
 
 
+def _row(chain, shown, skill):
+    """The one Scans row for the paper printed with this name."""
+    sid = BY_SHOWN[shown]["sid"]
+    (row,) = [r for r in chain["review"]
+              if r["sid"] == sid and r["skill"] == skill]
+    return row
+
+
 # -------------------------------------------------------- the premise --
 
 def test_the_stack_is_as_a_copier_hands_it_back(chain):
@@ -442,10 +481,58 @@ def test_the_stack_is_as_a_copier_hands_it_back(chain):
                for k in front.keys() & back.keys())
 
 
-def test_the_smudged_sheet_and_the_blank_are_all_that_did_not_place(chain):
-    """So exactly one sheet went through the hand-matching path."""
+def test_the_smudged_sheets_and_the_blank_are_all_that_did_not_place(chain):
+    """So exactly those went through the hand-matching path -- one of
+    them the second sheet of a paper."""
     assert sorted(chain["unplaced"], key=str) == \
-        sorted([chain["smudged"], None], key=str)
+        sorted(chain["smudged"] + [None], key=str)
+    assert {chain["sheet"][p] for p in chain["smudged"]} == {1, 2}
+
+
+# --------------------------------------------- one row per paper (31) --
+
+def test_every_paper_is_one_row_however_many_sheets(chain):
+    """Five students, two skills, one of them on two sheets: ten rows.
+    A second sheet was once a row of its own, and so was a second sheet
+    that did not come back."""
+    printed_pairs = {(BY_SHOWN[name]["sid"], skill)
+                     for name, skill in chain["printed"].values()}
+    got = [(r["sid"], r["skill"]) for r in chain["review"]]
+    assert sorted(got) == sorted(printed_pairs)
+
+
+def test_a_paper_short_of_a_sheet_says_which(chain):
+    """As read, before anything is matched by hand: Tee's second sheet is
+    the smudged one, still in the unplaced table."""
+    short = {(r["sid"], r["skill"]): r["lost"] for r in chain["review"]
+             if r["scanned"] and r["lost"]}
+    assert short == {
+        (BY_SHOWN["Rune Bellows"]["sid"], "AD"): [1],
+        (BY_SHOWN["Sable Cogwheel"]["sid"], "AD"): [2],
+        (BY_SHOWN["Tee Dovetail"]["sid"], "AD"): [2],
+    }
+
+
+def test_a_paper_without_its_first_sheet_is_marked_by_looking(chain):
+    """The sheet with the box is lost, so nothing is read and nothing is
+    suggested; the row shows the sheet that did come back."""
+    row = _row(chain, "Rune Bellows", "AD")
+    assert (row["scanned"], row["read"], row["outcome"], row["sure"]) == (
+        True, "", "", None)
+    assert row["look"] and not row["crops"]
+
+
+def test_no_sheet_is_saved_over_its_paper(chain):
+    """Every paper's result is the mark he gave the paper. A lost second
+    sheet once came up as an absentee and was saved over the pass."""
+    final = {**WHAT_HAPPENED, **SETTLED}
+    want = {(BY_SHOWN[owner]["sid"], skill): mark
+            for (_, skill), (owner, mark) in final.items()}
+    want.update({(BY_SHOWN["Vetch Ferrule"]["sid"], s): "absent"
+                 for s in SKILLS})
+    got = {(sid, skill): record.history(chain["record"], sid, skill)[0][
+               "outcome"] for sid, skill in want}
+    assert got == want
 
 
 # ------------------------------------------------------ the first send --
@@ -467,11 +554,14 @@ def test_every_attached_page_is_the_recipient_s_own_paper(chain):
 
 
 def test_every_page_they_wrote_is_attached_in_printed_order(chain):
-    """Both sheets of a two-sheet paper; the "?" skill's page left out
-    with it; nothing short, nothing warned about."""
+    """Every sheet that came back, a smudged second sheet matched by hand
+    among them, in its place; the "?" skill's page left out with it; a
+    paper short of a sheet warned about, and nothing else."""
     got = {m["to"]: _pages_in(chain, m) for m in chain["mail"]}
     assert got == {to: pages for to, (_, _, pages) in _expected(chain).items()}
-    assert [l["warning"] for l in chain["plan"]["letters"]] == [""] * 4
+    warned = {l["sid"]: l["warning"] for l in chain["plan"]["letters"]}
+    assert warned == {BY_SHOWN[shown]["sid"]: SHORT.get(shown, "")
+                      for shown in BY_SHOWN if shown != "Vetch Ferrule"}
 
 
 def test_each_email_is_the_saved_template_filled_for_its_student(chain):
@@ -497,15 +587,33 @@ def test_settling_a_question_mark_emails_that_student_alone_again(chain):
 
 def test_a_later_save_keeps_everyone_else_s_pages(chain):
     """A save sends only the rows that changed. The pages of every other
-    paper in the stack must still be theirs afterwards, or the next
-    email to any of them goes without its pages."""
+    paper in the stack must still be theirs afterwards -- the sheets
+    matched by hand among them -- or the next email to any of them goes
+    without its pages."""
     later = _expected(chain, {**WHAT_HAPPENED, **SETTLED})
-    by_sid = {BY_SHOWN[shown]["sid"]: _address(BY_SHOWN[shown])
-              for shown in BY_SHOWN}
-    got = {by_sid[l["sid"]]: (l["pages"], l["warning"])
+    by_sid = {BY_SHOWN[shown]["sid"]: shown for shown in BY_SHOWN}
+    got = {_address(BY_SHOWN[by_sid[l["sid"]]]): (l["pages"], l["warning"])
            for l in chain["replan"]["letters"]}
-    assert got == {to: (len(pages), "")
-                   for to, (_, _, pages) in later.items()}
+    assert got == {to: (len(pages), SHORT.get(shown, ""))
+                   for shown in BY_SHOWN
+                   for to, (_, _, pages) in later.items()
+                   if to == _address(BY_SHOWN[shown])}
+
+
+def test_every_scanned_page_is_stored_as_the_page_it_is(chain):
+    """After both saves: each page of the stack is stored against the
+    student whose paper it was and as the printed page it is -- a sheet
+    matched by hand too, which has no printed page of its own to go by.
+    That page is what puts it in order in every later email."""
+    for scan_id in chain["stored"]:
+        stored = record.scan_corrections(chain["record"], scan_id)
+        for (name, at), page in chain["truth"].items():
+            if name != scan_id or page is None:
+                continue
+            owner = WHAT_HAPPENED[chain["printed"][page]][0]
+            _, sid, _, run_page = stored[at]
+            assert (sid, run_page) == (BY_SHOWN[owner]["sid"], page), (
+                f"{scan_id} page {at}, printed page {page}")
 
 
 def test_the_record_says_who_was_told_what(chain):

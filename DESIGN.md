@@ -6435,3 +6435,101 @@ tested on its own, before any PDF is involved.
   PDF app from the card; the setting saved one line; a rebuild opened the
   keys by itself. His PDF app does not lock an open file, so the "close
   it" refusal was not met live; it has a test.
+
+## 31. A paper of several sheets is one row (agreed 2026-12-01)
+
+Roadmap item 18. **His words, 2026-12-01:** on Scans and in the Progress
+panel the first page alone is fine for the small picture, but the
+viewer opened from it has to show every page the student wrote. If a
+page of a paper of several sheets does not come back, the table warns;
+if that page is the first, the small picture is the next page that did
+come back. A sheet of such a paper matched by hand leaves the table of
+unplaced pages and goes where it belongs. He preferred scrolling to
+stepping between pages, if it was not hard to build.
+
+### 31.1 What is wrong
+
+- **A second sheet is a row of its own on Scans**, with nothing read and
+  no suggestion. Save waits until it is marked, and its mark is saved as
+  the skill's result through the same `ON CONFLICT` as the first
+  sheet's, so whichever of the two rows comes later wins.
+- **A second sheet that did not come back is an absentee row**, with
+  "absent" already chosen, and absentee rows come after scanned ones.
+  Proved on 2026-12-01 with the end-to-end test's chain, Sable's second
+  AD sheet left out of the stack: her first sheet was marked passed, and
+  the record said **absent**. That is what her email would have said.
+- **A sheet matched by hand makes a second row** for a paper that
+  already has one: the match offers only students with a row for that
+  skill, so the paper's own row (scanned or absent) is always there too.
+  The two clash, and the later one wins.
+- **The viewer shows one page.** Progress chooses its page by stack
+  order, which for a paper of two sheets can be the second.
+
+### 31.2 The decisions
+
+1. **One row per paper**, keyed by its first page whichever of its
+   sheets came back. The row carries every printed page of the paper in
+   printed order, each with where it is in the stack, or nothing.
+2. **The pictures on the row come from the first sheet**: the box, the
+   printed name, the id. When the first sheet did not come back, the
+   Box column shows the first sheet that did, small, and there is no
+   reading and no suggestion: he marks it by looking.
+3. **A missing sheet is a warning on the row**: the warning glyph in the
+   Box cell, "Page 2 of 2 did not come back" behind it. It does not stop
+   Save.
+4. **An absentee row is a paper none of whose sheets came back.** No
+   sheet is ever a row of its own.
+5. **The viewer scrolls.** It opens in a box that already scrolls inside
+   one page, so the pages go one under another, in printed order, each
+   headed by which page it is and where it was found. A page that did
+   not come back is a line saying so, in its place. Opened from the box,
+   the name or the id on Scans, and from the small page on Progress.
+6. **A sheet matched by hand joins its paper.** The panel offers the same
+   students as now. Picking one puts the sheet in that paper's missing
+   page and takes it out of the unplaced table; the row's warning
+   follows. When the paper is missing more than one page, the panel asks
+   which page it is -- one more step, only then. When the paper already
+   has every page, the match is refused in a sentence: if the other
+   sheet is the wrong one, re-match it first. A paper that was absent
+   becomes scanned and its "absent" is cleared, so it waits for a mark.
+   The row counts as unsaved, so the sheet is written even when the mark
+   has not changed.
+7. **Saving.** The decision is the paper's. A sheet joined by hand
+   travels with it as its file, its page in the file, and which page of
+   the paper it is; the server refuses a sheet that placed itself, and a
+   page that is not one of that paper's. The sheet is stored against its
+   printed page, so the email puts it in order.
+8. **Progress.** The small page is the paper's first page that came
+   back, in printed order, and opens the viewer with all of them.
+
+### 31.3 Not changed
+
+- The email already attaches every page of a paper in printed order and
+  warns of a short paper (`mailing._page_warning`).
+- A sheet fed through twice is still one row with both box crops.
+
+### 31.4 Order of work
+
+1. This section.
+2. Rows and absentees by paper, with tests on a paper of two sheets,
+   each watched failing first.
+3. Saving a sheet joined by hand, with tests.
+4. The viewer, the Scans table and Progress, clicked on Demo, whose FCP
+   runs to two sheets.
+5. The end-to-end test extended: a second sheet lost, a first sheet
+   lost, a second sheet smudged and joined by hand.
+6. The notes, the map, the roadmap.
+
+### 31.5 As built (2026-12-01)
+
+As 31.2, with these names: `_papers_gone` and `_review_rows` (rows),
+`applyMatchTo` and the third step in `drawMatchTo` (joining), `joined`
+on a decision and `joined_to` in `api_scan_save` (saving), `openPages`,
+`opensPaper` and `rowFlag` (the page), `scan_pages_of` and
+`_paper_pages` (Progress). Two additions: a decision about a paper the
+read does not have is now refused rather than dropped, and
+`scan_corrections` carries the printed page, so a later save keeps a
+joined sheet in its place. "Match to..." now scrolls its panel into
+view. Not covered: undoing a join before saving (Start over does it),
+and a stack read again asks for its smudged sheets to be matched again
+(roadmap, small).

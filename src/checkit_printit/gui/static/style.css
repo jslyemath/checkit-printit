@@ -2269,16 +2269,17 @@ table.matched tr.nopaper .namebtn { color: var(--muted); }
   background: var(--accent-soft);
 }
 
-/* The clash flag, at the left of the row. Not a button: there is
-   nothing to press, it is a note about two rows at once, and what to
-   do about it is to re-match one of them. */
-.clashflag {
+/* A row's warning glyph (`rowFlag`): two papers claiming one student,
+   at the left of the row, or a paper short of a page, in its Box cell
+   (DESIGN 31). Not a button: there is nothing to press; it is a note,
+   and what it says is behind it. */
+.rowflag {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
   color: var(--warn);
 }
-.clashflag .glyph { --glyph-size: 18; width: 18px; height: 18px; }
+.rowflag .glyph { --glyph-size: 18; width: 18px; height: 18px; }
 
 /* The page thumbnail. Taller than the row's other pictures, because
    a whole page at a crop's height is a grey smudge -- and this table
@@ -3359,7 +3360,16 @@ button.act.chip:hover { border-color: var(--line-strong); }
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
 }
-#sheet-image { display: block; width: 100%; height: auto; }
+/* One page of the paper. A rule between pages, the way a PDF viewer
+   shows where one sheet ends. */
+.sheet-page { margin: 0; }
+.sheet-page img { display: block; width: 100%; height: auto; }
+.sheet-page + .sheet-page { border-top: 1px solid var(--line-strong); }
+.sheet-page figcaption,
+.sheet-page.lost {
+  padding: var(--s1) var(--s2);
+  font-size: var(--t-sm);
+}
 
 /* ---- how sure the reading is ------------------------------------- */
 

@@ -283,9 +283,8 @@ the code and docs use against it; `tools/docs.py` checks this table.
   unclosed section through even in strict mode. An unknown field refuses.
 - **The words are the gradebook matching's** (`[marks]`), else "Pass" /
   "Not yet", and the page says which.
-- **`_note_pages` gives each scanned page its student**: its own row,
-  else its first sheet's, a hand match's place, an earlier save's (a save
-  sends changed rows only). Scan to send: `tests/test_mail_from_scan.py`.
+- **Scans has one row per paper, however many sheets** (DESIGN 31). Scan
+  to send, every page judged by its printed name: `tests/test_mail_from_scan.py`.
 
 ### Names (DESIGN 22)
 
@@ -382,6 +381,7 @@ before changing anything visual):
   | pick one of a few | `makeTrack` (DESIGN 26.6, 26.10): a rounded track with the choice filled in. The marks, Answer keys, Seating's section switch |
   | a scrollbar | `scrollbar-color` on `:root`, nothing else; `.roundclip` clips one to rounded corners |
   | a side panel | `.sidebtn` on the panel and on its `.siderail`, through `setDock` and `dockButton` (DESIGN 25); `--side-w`; the tween is `.slide` and `slidePanel` |
+  | a paper's scanned pages, whole | `openPages` (DESIGN 31): every page one under another, in `#sheet`. Scans' pictures open it through `opensPaper`; a row's warning glyph is `rowFlag` |
 
   A tab may add to a piece through its options (a column's `cell`, a
   band's `lead`); it may not restyle it under its own id. If a piece

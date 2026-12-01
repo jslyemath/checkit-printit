@@ -542,7 +542,10 @@ class TestTheSaveEndpoint:
              "outcome": "failed"},
             {"id": "1-3", "run": 1, "page": 3, "sid": "002", "name": "Bo",
              "skill": "W1", "scanned": False, "crops": [],
-             "read": "", "ink": 0, "beside": 0, "outcome": ""},
+             "read": "", "ink": 0, "beside": 0, "outcome": "",
+             # A paper never seen: its one page, with nothing in it,
+             # for a sheet matched by hand to fill (DESIGN 31).
+             "pages": [{"n": 1, "runPage": 3, "at": []}], "lost": [1]},
         ]}
         monkeypatch.setattr(gui_mod.SCANNING, "result", result)
         return result
@@ -632,37 +635,85 @@ class TestTheSaveEndpoint:
             run_page = None
         monkeypatch.setattr(gui_mod.SCANNING, "sheets", [Sheet()])
 
-    def test_a_page_matched_by_hand_is_written(self, course, read, loose):
-        """It has no row in the read -- the reader never placed it --
-        so nothing finds it by id. It is found by the file and page it
-        came from, which the server knows from its own sheets."""
-        out = gui_mod.api_scan_save(course, {"decisions": [
-            {"id": "hand-copier-2.pdf-7", "outcome": "passed",
-             "sid": "002", "skill": "W1", "run": 1,
-             "file": "copier-2.pdf", "page": 7, "byHand": True}]})
+    def joining(self, run_page=3, file="copier-2.pdf", page=7):
+        """Bo's W1, which never placed, with the loose sheet matched
+        into it by hand -- as `saveScans` sends it (DESIGN 31)."""
+        return {"id": "1-3", "outcome": "passed",
+                "joined": [{"file": file, "page": page,
+                            "runPage": run_page}]}
+
+    def test_a_sheet_matched_by_hand_joins_its_paper(self, course, read,
+                                                     loose):
+        """It has no row of its own -- the reader never placed it -- so
+        it travels with the paper it was matched into, and the paper,
+        absent until then, is recorded as one that came back: its first
+        page, and no reading, because no box on it was measured."""
+        out = gui_mod.api_scan_save(course, {"decisions": [self.joining()]})
         assert out["saved"] == 1
         row = record.attempts_for(course.file("record"), "002")[0]
-        # No page in the job and no reading: there was no box to read.
-        assert (row["slug"], row["run_page"], row["reading"]) \
-            == ("W1", None, "")
+        assert (row["slug"], row["outcome"], row["run_page"],
+                row["reading"]) == ("W1", "passed", 3, "")
+
+    def test_the_sheet_is_stored_as_that_page_of_the_paper(
+            self, course, read, loose):
+        """Which is what puts it in its place in the email."""
+        path = course.file("record")
+        record.add_scan(path, "copier-2.pdf", "bbb", "DOC2.pdf", 7, 900)
+        gui_mod.api_scan_save(course, {"decisions": [self.joining()]})
+        assert record.scan_corrections(path, "copier-2.pdf")[7][1:] == (
+            "002", "W1", 3)
 
     def test_a_hand_match_not_in_the_stack_is_refused(self, course, read,
                                                       loose):
         """A page the server never saw is a page it cannot vouch for."""
         with pytest.raises(gui_mod.GuiError, match="not in the stack"):
             gui_mod.api_scan_save(course, {"decisions": [
-                {"id": "hand-copier-9.pdf-3", "outcome": "passed",
-                 "sid": "002", "skill": "W1", "run": 1,
-                 "file": "copier-9.pdf", "page": 3, "byHand": True}]})
-
-    def test_a_hand_match_to_a_paper_they_never_had_is_refused(
-            self, course, read, loose):
-        with pytest.raises(gui_mod.GuiError, match="did not print"):
-            gui_mod.api_scan_save(course, {"decisions": [
-                {"id": "hand-copier-2.pdf-7", "outcome": "passed",
-                 "sid": "002", "skill": "W2", "run": 1,
-                 "file": "copier-2.pdf", "page": 7, "byHand": True}]})
+                self.joining(file="copier-9.pdf", page=3)]})
         assert record.attempts_for(course.file("record"), "002") == []
+
+    def test_a_hand_match_to_a_page_the_paper_has_not_got_is_refused(
+            self, course, read, loose):
+        with pytest.raises(gui_mod.GuiError, match="does not have"):
+            gui_mod.api_scan_save(course, {"decisions": [
+                self.joining(run_page=4)]})
+        assert record.attempts_for(course.file("record"), "002") == []
+
+    def test_a_hand_match_into_a_page_that_came_back_is_refused(
+            self, course, read, loose):
+        """Ada's W1 placed itself, so its one page is there already."""
+        read["review"][0]["pages"] = [
+            {"n": 1, "runPage": 1, "at": [{"file": "copier-1.pdf",
+                                           "page": 1}]}]
+        with pytest.raises(gui_mod.GuiError, match="came back"):
+            gui_mod.api_scan_save(course, {"decisions": [
+                {"id": "1-1", "outcome": "passed",
+                 "joined": [{"file": "copier-2.pdf", "page": 7,
+                             "runPage": 1}]}]})
+
+    def test_one_sheet_into_two_papers_is_refused(self, course, read,
+                                                  loose):
+        read["review"][0]["pages"] = [{"n": 1, "runPage": 1, "at": []}]
+        with pytest.raises(gui_mod.GuiError, match="twice"):
+            gui_mod.api_scan_save(course, {"decisions": [
+                self.joining(),
+                {"id": "1-1", "outcome": "passed",
+                 "joined": [{"file": "copier-2.pdf", "page": 7,
+                             "runPage": 1}]}]})
+        assert record.attempts_for(course.file("record"), "001") == []
+
+    def test_a_decision_about_a_paper_not_in_the_read_is_refused(
+            self, course, read, loose):
+        """A page from before 2026-12-01 sent a sheet matched by hand as
+        a row of its own, under an id the read has never had. Dropping
+        it quietly is how such sheets were once written nowhere; now
+        the save stops and says so."""
+        with pytest.raises(gui_mod.GuiError, match="does not have"):
+            gui_mod.api_scan_save(course, {"decisions": [
+                {"id": "1-1", "outcome": "passed"},
+                {"id": "hand-copier-2.pdf-7", "outcome": "passed",
+                 "sid": "002", "skill": "W1", "run": 1,
+                 "file": "copier-2.pdf", "page": 7, "byHand": True}]})
+        assert record.attempts_for(course.file("record"), "001") == []
 
     def test_an_outcome_nothing_can_read_is_refused(self, course, read):
         with pytest.raises(gui_mod.GuiError, match="is not an outcome"):

@@ -2129,14 +2129,14 @@ class _Pile:
         return (run_no, page) in self.rescanned
 
     def missing(self, resolve):
-        """`{run: [pages]}`, but only the ones worth asking about.
+        """`{run: [first pages]}`, but only the ones worth asking about.
 
         A filter, not a second opinion about what is absent:
-        `Batch.missing` still answers "what did not arrive", and this
+        `_papers_gone` still answers "what did not arrive", and this
         drops the runs and the papers he has already answered for.
         """
         out = {}
-        for run_no, pages in self.batch.missing(resolve).items():
+        for run_no, pages in _papers_gone(self.batch, resolve).items():
             if run_no not in self.first_time:
                 continue
             index = resolve(run_no)
@@ -2161,11 +2161,40 @@ class _Pile:
         """
         shown = self.missing(resolve)
         out = {}
-        for run_no, pages in self.batch.missing(resolve).items():
+        for run_no, pages in _papers_gone(self.batch, resolve).items():
             held = len(pages) - len(shown.get(run_no, ()))
             if held:
                 out[run_no] = held
         return out
+
+
+def _papers_gone(batch, resolve):
+    """`Batch.missing` by paper: `{run: [first page]}` of every paper
+    none of whose sheets came back (DESIGN 31).
+
+    A paper with one of its sheets in the pile is not absent. It is
+    short, and its own row says so. Until 2026-12-01 each sheet that
+    did not arrive was an absentee row of its own, with "absent"
+    already chosen, saved after the paper's row and over its mark: a
+    passed FCP whose second sheet stuck in the feeder was recorded,
+    and emailed, as absent.
+
+    A page whose chain back to its first sheet is broken is a paper of
+    its own, which is what every page was before sheets were counted.
+    """
+    out = {}
+    for run_no, pages in batch.missing(resolve).items():
+        index = resolve(run_no)
+        gone, firsts = set(pages), []
+        for page in pages:
+            first = index.first_page_of(page) if index else None
+            whole = index.pages_of_paper(first) if first is not None else []
+            whole = whole or [page]
+            if whole[0] not in firsts and all(p in gone for p in whole):
+                firsts.append(whole[0])
+        if firsts:
+            out[run_no] = firsts
+    return out
 
 
 def _batch_json(batch, record_path, sections=None, corrections=None):
@@ -2639,10 +2668,30 @@ def _review_rows(batch, record_path, names, sections=None,
         # was written, and nothing read it until now.
         if not sheet.entry.gradable:
             continue
-        papers.setdefault((sheet.run_no, sheet.run_page), []).append(sheet)
+        # And by paper, not by sheet (DESIGN 31): a skill that runs to
+        # two sheets is one paper, ticked once, on its first. Until
+        # 2026-12-01 its second sheet was a row of its own, which Save
+        # waited on and whose mark was saved over the first sheet's.
+        index = resolve(sheet.run_no)
+        first = index.first_page_of(sheet.run_page) if index else None
+        papers.setdefault(
+            (sheet.run_no, sheet.run_page if first is None else first),
+            []).append(sheet)
 
     rows = []
-    for (run_no, page), copies in papers.items():
+    for (run_no, page), sheets in papers.items():
+        index = resolve(run_no)
+        # Every printed page of the paper, in printed order, and which
+        # of them came back. `page` is the first, whether or not it did.
+        whole = (index.pages_of_paper(page) if index else []) or [page]
+        arrived = {s.run_page for s in sheets}
+        # The sheets the row's pictures come from: the first sheet's
+        # copies, else the first sheet that did come back. Only a first
+        # sheet carries a box, so a paper without one has no reading.
+        lead = next((p for p in whole if p in arrived), min(arrived))
+        copies = [s for s in sheets if s.run_page == lead]
+        # Lead first, then the rest, for anything any sheet can answer.
+        anyof = copies + [s for s in sheets if s.run_page != lead]
         entry = copies[0].entry
         # Whose paper it is. The footer code says, on a named run. On
         # a paper printed blank it says nothing, and then the student
@@ -2655,7 +2704,7 @@ def _review_rows(batch, record_path, names, sections=None,
         # it, which `byId` has the view ring in warning yellow: those
         # are the only rows where the handwriting is the only check
         # there is.
-        by_id = next((s.read_sid for s in copies if s.read_sid), "")
+        by_id = next((s.read_sid for s in anyof if s.read_sid), "")
         # What he said about this page last time, if it has been
         # through here before. His choice beats both readings: it is
         # the only one of the three that is a judgement rather than a
@@ -2664,7 +2713,7 @@ def _review_rows(batch, record_path, names, sections=None,
         kept = next(
             ((corrections or {}).get(
                 (os.path.basename(s.source), s.scan_page))
-             for s in copies
+             for s in anyof
              if (corrections or {}).get(
                  (os.path.basename(s.source), s.scan_page))), None)
         sid = (kept[1] if kept else "") or entry.sid or by_id
@@ -2675,7 +2724,7 @@ def _review_rows(batch, record_path, names, sections=None,
         # called every single row restored, including the ones where
         # the id grid agreed with him perfectly.
         restored = bool(kept and kept[1] and kept[1] != (entry.sid or by_id))
-        sure_of_id = next((s.read_score for s in copies
+        sure_of_id = next((s.read_score for s in anyof
                            if s.read_sid == sid), None)
         # Kept with the crop each was taken from: the box comes back
         # in that crop's own pixels, and turning it into the fraction
@@ -2725,14 +2774,32 @@ def _review_rows(batch, record_path, names, sections=None,
             # against the paper instead of trusted. One is enough:
             # two scans of a sheet carry the same name, and the
             # thing being checked is the index, not the scanner.
-            "nameCrop": next((_as_jpeg(s.cuts["name"]) for s in copies
+            # Every sheet prints the name, so a paper whose first sheet
+            # did not come back still shows it.
+            "nameCrop": next((_as_jpeg(s.cuts["name"]) for s in anyof
                               if "name" in s.cuts), ""),
             # The id as printed. On a named run this is the number
             # itself and says nothing new; on a paper printed blank
             # it is a grid somebody wrote in, and the only thing on
             # the sheet that says whose paper it is.
-            "idCrop": next((_as_jpeg(s.cuts["id"]) for s in copies
+            "idCrop": next((_as_jpeg(s.cuts["id"]) for s in anyof
                             if "id" in s.cuts), ""),
+            # Every page of the paper in printed order, each with where
+            # it was found (two places when it went through twice, none
+            # when it did not come back): what the viewer scrolls
+            # through. `lost` is which of them, counted from 1, never
+            # arrived, for the warning on the row.
+            "pages": [{"n": k + 1, "runPage": p,
+                       "at": [{"file": os.path.basename(s.source),
+                               "page": s.scan_page}
+                              for s in sheets if s.run_page == p]}
+                      for k, p in enumerate(whole)],
+            "lost": [k + 1 for k, p in enumerate(whole) if p not in arrived],
+            # The first sheet that did come back, small, when the first
+            # sheet did not: there is no box to show, and the row still
+            # has to show what he is marking.
+            "look": (_as_jpeg(copies[0].cuts["page"])
+                     if lead != page and "page" in copies[0].cuts else ""),
             # Where the sheet came from, so the whole page can be
             # fetched when he asks for it. Not the page itself:
             # sixty full renders is a response nobody wants.
@@ -2754,7 +2821,9 @@ def _review_rows(batch, record_path, names, sections=None,
             # either one measured on its own -- and a copy with no
             # reading at all beats any number, because the row's
             # honest answer is then "nothing was read", not a figure.
-            "sure": _least_sure(reads),
+            # And None when the sheet with the box is not here at all:
+            # not a doubtful reading, no reading.
+            "sure": _least_sure(reads) if lead == page else None,
             # Nobody's name was printed on this one, so nobody knows
             # whose it is until he says. The row carries the id crop
             # and the name crop for him to read, and `save` refuses
@@ -2778,7 +2847,7 @@ def _review_rows(batch, record_path, names, sections=None,
             # ordinary reason is a '?' he has since turned into a
             # tick, and that is a correction rather than a fresh read,
             # so the row says so.
-            "rescan": pile.is_rescan(run_no, page),
+            "rescan": any(pile.is_rescan(run_no, p) for p in arrived),
         })
 
     # `pile.missing`, not `batch.missing`. See `_Pile`: a run being
@@ -2803,6 +2872,14 @@ def _review_rows(batch, record_path, names, sections=None,
                 "section": (sections or {}).get(entry.sid, ""),
                 "skill": entry.slug, "scanned": False, "crops": [],
                 "shots": [], "nameCrop": "", "at": [],
+                # One row for the paper, however many sheets it ran to;
+                # a sheet matched by hand fills one of these (DESIGN 31).
+                "pages": [{"n": k + 1, "runPage": p, "at": []}
+                          for k, p in enumerate(
+                              index.pages_of_paper(page) or [page])],
+                "lost": [k + 1 for k in range(
+                    len(index.pages_of_paper(page) or [page]))],
+                "look": "",
                 "read": "", "reads": [], "ink": 0, "beside": 0,
                 # Nothing was read, so there is nothing to be sure
                 # about. The row is not a guess -- the record knows
@@ -2921,12 +2998,28 @@ def api_scan_save(course, body):
             "sid": str(item.get("sid") or ""),
             "skill": str(item.get("skill") or ""),
             "run": item.get("run"),
-            "file": str(item.get("file") or ""),
-            "page": item.get("page") or 0,
-            "byHand": bool(item.get("byHand")),
+            # Sheets he matched by hand into this paper (DESIGN 31):
+            # where each is in the stack, and which printed page of the
+            # paper it is.
+            "joined": [{"file": str(j.get("file") or ""),
+                        "page": int(j.get("page") or 0),
+                        "runPage": int(j.get("runPage") or 0)}
+                       for j in (item.get("joined") or [])],
         }
     if not want:
         raise GuiError("nothing was decided, so there is nothing to save.")
+
+    # Every decision is about a paper in the read. One that is not
+    # comes from a page out of step with the server -- a stack read
+    # again since, or a page from before 2026-12-01 still sending a
+    # sheet matched by hand as a row of its own -- and dropping it
+    # quietly is how hand-matched pages were once written nowhere.
+    known = {row["id"] for row in result.get("review", [])}
+    stray = [key for key in want if key not in known]
+    if stray:
+        raise GuiError(
+            f"{len(stray)} of these decisions are about papers this read "
+            "does not have. Reload the page, then save. Nothing was saved.")
 
     path = course.file("record")
 
@@ -2956,13 +3049,51 @@ def api_scan_save(course, body):
                 f"matched to them. Nothing was saved.")
         return sid, slug
 
+    # Every sheet of the stack by where it is, for the sheets matched
+    # by hand, which have no page in the job to be found by.
+    in_stack = {(os.path.basename(s.source), s.scan_page): s
+                for s in SCANNING.sheets}
+    taken = set()
+
+    def joined_to(said, row):
+        """The sheets he matched by hand into this paper, checked:
+        `[(file, page in it, printed page)]` (DESIGN 31).
+
+        Each has to be a sheet of the stack that the reader could not
+        place, and has to fill a page of this paper that did not come
+        back -- once. A refusal names the sheet, and nothing is saved.
+        """
+        slots = {p["runPage"]: p for p in row.get("pages", [])}
+        out = []
+        for j in said["joined"]:
+            where = f"{j['file']} page {j['page']}"
+            sheet = in_stack.get((j["file"], j["page"]))
+            if sheet is None:
+                raise GuiError(f"{where} is not in the stack that was "
+                               "read. Nothing was saved.")
+            if sheet.placed:
+                raise GuiError(f"{where} was placed by its own code, so it "
+                               "cannot also be matched by hand. Nothing "
+                               "was saved.")
+            slot = slots.get(j["runPage"])
+            if slot is None or slot["at"]:
+                raise GuiError(
+                    f"{where} was matched to a page of a {row['skill']} "
+                    "paper that it does not have, or that came back. "
+                    "Nothing was saved.")
+            if (j["file"], j["page"]) in taken or any(
+                    run_page == j["runPage"] for _, _, run_page in out):
+                raise GuiError(f"{where} was matched by hand twice. "
+                               "Nothing was saved.")
+            taken.add((j["file"], j["page"]))
+            out.append((j["file"], j["page"], j["runPage"]))
+        return out
+
     rows, no_run = [], set()
-    seen_ids = set()
     for row in result.get("review", []):
         said = want.get(row["id"])
         if not said:
             continue
-        seen_ids.add(row["id"])
         outcome = said["outcome"]
         row = dict(row)
         row["sid"], row["skill"] = owner(said, row)
@@ -2980,56 +3111,25 @@ def api_scan_save(course, body):
             # has nowhere to go, so it is named rather than dropped.
             no_run.add(row["run"])
             continue
+        joined = joined_to(said, row)
+        # A paper that was absent and has a sheet matched into it by
+        # hand came back after all.
+        scanned = row["scanned"] or bool(joined)
         rows.append({
             "run_id": run["run_id"], "sid": row["sid"],
             "slug": row["skill"], "outcome": outcome,
             # A paper that never came back has no page and no
             # reading. Stored as NULL rather than 0, which would
-            # read as "page zero, no ink".
-            "page": row["page"] if row["scanned"] else None,
+            # read as "page zero, no ink". `page` is the paper's
+            # first, whichever of its sheets came back.
+            "page": row["page"] if scanned else None,
+            # A sheet matched by hand was never placed, so its box was
+            # never measured: no reading, from it or for it.
             "reading": row["read"] if row["scanned"] else "",
             "ink": row["ink"] if row["scanned"] else None,
             "beside": row["beside"] if row["scanned"] else None,
-        })
-
-    # A page matched by hand is not in the read's review list -- the
-    # reader never placed it, which is why it was in the other table --
-    # so nothing above found it and it used to be dropped in silence.
-    # It is found by where it is instead: the file it came out of and
-    # the page it was in, which the server knows from its own sheets.
-    for key, said in want.items():
-        if key in seen_ids or not said["byHand"]:
-            continue
-        sheet = next((s for s in SCANNING.sheets
-                      if os.path.basename(s.source) == said["file"]
-                      and s.scan_page == said["page"]), None)
-        if sheet is None:
-            raise GuiError(
-                f"{said['file']} page {said['page']} is not in the stack "
-                "that was read. Nothing was saved.")
-        if sheet.placed:
-            # It found a home by itself, so it has a row above and
-            # should have been matched by id. Something is out of step.
-            raise GuiError(
-                f"{said['file']} page {said['page']} was placed by its "
-                "own code, so it cannot also be matched by hand. "
-                "Nothing was saved.")
-        run = record_mod.run_by_no(path, said["run"])
-        if run is None or (run["run_id"], said["sid"],
-                           said["skill"]) not in printed:
-            raise GuiError(
-                f"this course did not print {said['skill'] or 'that skill'} "
-                "for that student in that job, so a page cannot be matched "
-                "to them. Nothing was saved.")
-        rows.append({
-            "run_id": run["run_id"], "sid": said["sid"],
-            "slug": said["skill"], "outcome": said["outcome"],
-            # No page in the job and no reading: the reader never
-            # placed this sheet, so there is no box it measured.
-            "page": None, "reading": "", "ink": None, "beside": None,
-            # Where the sheet is, so `_note_pages` can put it against
-            # the student; with no page in the job, nothing else finds it.
-            "scan": (said["file"], said["page"]),
+            # For `_note_pages`, which stores each against its student.
+            "joined": joined,
         })
 
     try:
@@ -3069,12 +3169,14 @@ def _note_pages(course, result, rows):
     for row in rows:
         if row.get("page") is not None:
             by_paper[(row["run_id"], row["page"])] = (row["sid"], row["slug"])
-        elif row.get("scan"):
-            # A sheet he matched by hand has no page in the job, so it is
-            # found by where it sits in the stack. Until 2026-12-01 it was
-            # stored with nobody on it, and its student's email went
-            # without it and without a warning.
-            by_hand[row["scan"]] = (row["run_id"], row["sid"], row["slug"])
+        # A sheet he matched by hand has no page in the job of its own,
+        # so it is found by where it sits in the stack, and stored as
+        # the page of the paper he put it in -- which is what puts it
+        # in order in the email. Until 2026-12-01 it was stored with
+        # nobody on it, and its student's email went without it.
+        for scan_id, scan_page, run_page in row.get("joined", ()):
+            by_hand[(scan_id, scan_page)] = (
+                row["run_id"], row["sid"], row["slug"], run_page)
 
     # Which run each run number belongs to, so a sheet's `run_no` can
     # be turned into the id the decisions are keyed by.
@@ -3108,6 +3210,7 @@ def _note_pages(course, result, rows):
     for sheet in SCANNING.sheets:
         scan_id = os.path.basename(sheet.source)
         run_id = run_ids.get(sheet.run_no, "")
+        run_page = sheet.run_page
         sid, slug = by_paper.get((run_id, sheet.run_page), ("", ""))
         if not sid and run_id and sheet.run_page is not None:
             index = indexes(sheet.run_no)
@@ -3115,12 +3218,12 @@ def _note_pages(course, result, rows):
             if first is not None and first != sheet.run_page:
                 sid, slug = by_paper.get((run_id, first), ("", ""))
         if not sid and (scan_id, sheet.scan_page) in by_hand:
-            run_id, sid, slug = by_hand[(scan_id, sheet.scan_page)]
+            run_id, sid, slug, run_page = by_hand[(scan_id, sheet.scan_page)]
         if not sid and (scan_id, sheet.scan_page) in earlier:
-            run_id, sid, slug = earlier[(scan_id, sheet.scan_page)]
+            run_id, sid, slug, run_page = earlier[(scan_id, sheet.scan_page)]
         per_scan.setdefault(scan_id, []).append(
             (sheet.scan_page, run_id if sid else "", sid, slug,
-             sheet.run_page if sid else None))
+             run_page if sid else None))
 
     for scan_id, pages in per_scan.items():
         record_mod.note_scan_pages(path, scan_id, pages)
@@ -3214,7 +3317,10 @@ def api_progress_cell(course, body):
     slug = str(body.get("slug") or "")
     if not sid or not slug:
         raise GuiError("that request did not say which cell.")
-    rows = record_mod.history(course.file("record"), sid, slug)
+    path = course.file("record")
+    rows = record_mod.history(path, sid, slug)
+    stored = record_mod.scan_pages_of(path, sid, slug)
+    indexes = scans_mod.index_reader(path)
     return {"sid": sid, "slug": slug, "papers": [
         {"runId": r["run_id"], "title": r["title"], "date": r["date"],
          "runNo": r["run_no"], "delisted": bool(r["delisted"]),
@@ -3228,8 +3334,39 @@ def api_progress_cell(course, body):
          # still in the course. Absent for a paper recorded before
          # scans were kept, and for one whose stack has been
          # forgotten -- the decision stands either way.
-         "scan": r["scan_id"] or "", "scanPage": r["scan_page"]}
+         "scan": r["scan_id"] or "", "scanPage": r["scan_page"],
+         # Every page of the paper, for the viewer to scroll through.
+         "pages": _paper_pages(indexes(r["run_no"]), r["run_page"],
+                               stored.get(r["run_id"], []))}
         for r in rows]}
+
+
+def _paper_pages(index, run_page, found):
+    """One paper's pages for the viewer, opened from Progress (DESIGN 31).
+
+    `[{n, runPage, at}]`, the shape Scans' rows carry: every printed
+    page of the paper in order, each with where it was found, or
+    nothing when it did not come back. `run_page` is the paper's as
+    the record holds it (its first, or None when no paper was seen);
+    `found` is `scan_pages_of` for this run. A page stored against no
+    printed page of the paper goes after, so nothing found is hidden.
+    """
+    at = {}
+    for p in found:
+        at.setdefault(p["run_page"], []).append(
+            {"file": p["scan_id"], "page": p["scan_page"]})
+    if run_page is None and found:
+        run_page = found[0]["run_page"]
+    whole = []
+    if index is not None and run_page is not None:
+        first = index.first_page_of(run_page)
+        whole = index.pages_of_paper(first) if first is not None else []
+    whole = whole or [p for p in at if p is not None]
+    pages = [{"n": k + 1, "runPage": p, "at": at.pop(p, [])}
+             for k, p in enumerate(whole)]
+    for p, where in at.items():
+        pages.append({"n": len(pages) + 1, "runPage": p, "at": where})
+    return pages
 
 
 def api_progress_set(course, body):
