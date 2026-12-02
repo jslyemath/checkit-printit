@@ -6583,3 +6583,86 @@ stack read again replaces what the server remembered of it
 (`Scanning`'s corrections) instead of adding to it, or an unmatched
 sheet came back from memory. Not covered: a paper saved as absent is not
 offered for a sheet matched by hand on a later read (roadmap, small).
+
+## 32. Connecting to Google, calmly (agreed 2026-12-02)
+
+**His words:** make every part of connecting to Google that printit
+controls as seamless and professional as possible. "One of the steps
+literally reads as 'Error'. Another just sends them to text saying they
+logged in and can close it."
+
+### 32.1 What he meets today
+
+- **Signing in** (`Sign in to Google`): clasp opens Google's consent for
+  clasp, then a bare page, "Logged in! You may close this page." Settings
+  says a paragraph about clasp's sign-in whatever the state.
+- **Granting the script** (after Create, Attach or Update the script):
+  the card opens Google at once, before he has read it. Google warns
+  "Google hasn't verified this app", lists the permissions with a box
+  each, and ends on a page headed **Error**: "Script function not found:
+  doGet". printit's own note calls that page the success.
+- **Afterwards** the card checks for two minutes, then stops without a
+  word; "I have authorised it" asks him to report what printit can find
+  out for itself.
+
+### 32.2 The decisions
+
+1. **The script has a page of its own.** `doGet` serves `Done.html`: a
+   plain page in printit's look, "printit can use this form. You can
+   close this tab." It names nothing -- no form, no course, nobody --
+   because anyone with the address can open it. Google puts its own line
+   above it ("created by another user, not by Google"), which nothing
+   can remove. No new permission; each course needs one Update the
+   script to have it.
+2. **Before each trip to Google, the page says what Google will show.**
+   The card lists the steps, numbered, and he goes when he has read them
+   with **Continue to Google**:
+   - signing in: choose the account that owns the course's form; allow
+     clasp, Google's own tool for Apps Script; close the tab when it says
+     you are logged in;
+   - granting: choose the same account; at "Google hasn't verified this
+     app", Advanced, then "Go to ... (unsafe)" -- it is your own script;
+     tick Select all, then Continue; close the tab at "printit can use
+     this form".
+   The editor route (doPost, Run) stays, behind "Did that not work?".
+   The terminal prints the same steps: one list, `provision.py`.
+3. **printit notices each step itself.** While he is in Google the card
+   says "Waiting for Google". Done, the card goes and a line says so:
+   "Signed in as ...", "Connected. Email allowed." "I have authorised
+   it" goes. The wait lasts ten minutes; if it runs out the card says so
+   and offers **Check again** -- never a silent stop.
+4. **The Google section says who is signed in**: "Signed in as ..."
+   (`clasp show-authorized-user`), so the account Google asks for can be
+   checked against the one printit uses -- the wrong account was one of
+   the three reasons the grant failed to take on 2026-12-01. The
+   paragraph about clasp moves behind the section's ?.
+
+### 32.3 Not changed, and why
+
+Google's "unverified" warning, clasp's "Logged in!" page and the
+permission checkboxes are Google's. Removing the warning needs Google's
+app review or Oswego's administrators trusting the script; replacing
+clasp's page means replacing clasp's sign-in. Neither was asked for.
+
+### 32.4 Order of work
+
+1. This section.
+2. `Done.html` and `doGet`; staged and packaged with the script.
+3. The steps in `provision.py`; `prompt` from them.
+4. The account in `/api/google`.
+5. The Google section and the card, on Settings.
+6. Tests; the page and the card looked at in the browser pane on Demo
+   (Demo has no form, so the card is drawn from a stated state, not
+   reached through Google); the notes, the map, the roadmap.
+
+### 32.5 As built (2026-12-02)
+
+As 32.2. The page is `appsscript/Done.html`, served by `doGet` and staged
+with the script (`provision.STAGED`); the steps are `GRANT_STEPS`,
+`GRANT_FALLBACK` and `SIGN_IN_STEPS` in `provision.py`, which the card,
+the Google section and the terminal all show; the account is
+`clasp.authorized_user`, carried on `/api/google`. On Settings,
+`renderGoogle`, `fillSteps` and `statusLine` (with the Print tab's
+spinner, `.pspin`); the card opens Google only on Continue to Google and
+watches ten minutes, then says so with Check again. A course's existing
+script has the page after one Update the script.

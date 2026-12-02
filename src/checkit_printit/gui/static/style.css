@@ -1782,6 +1782,37 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 .panel.attention {
   border-color: var(--accent);
 }
+.panel.attention > .annot-head { margin-bottom: var(--s2); }
+.panel.attention > .annot-head h3 { margin: 0; }
+
+/* Who printit is signed in as, or that it is waiting for Google: a glyph
+   and a few words (DESIGN 32). The tick in the accent, a warning in the
+   warning colour, and the app's one spinner while it waits. */
+.gstatus {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0 0 var(--s2);
+  font-size: var(--t-md);
+  color: var(--ink-2);
+}
+.gstatus.ok { color: var(--ink); }
+.gstatus.ok .glyph { color: var(--accent); }
+.gstatus.warn { color: var(--warn); }
+.gstatus .glyph { --glyph-size: 16; width: 16px; height: 16px; flex: 0 0 auto; }
+.gstatus .pspin { flex: 0 0 auto; width: 14px; height: 14px; }
+.toolbar .gstatus { margin: 0; }
+
+/* What Google will show, in order, read before going there. */
+.gsteps {
+  margin: var(--s2) 0 var(--s3);
+  padding-left: 1.4em;
+  font-size: var(--t-md);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.gsteps li + li { margin-top: var(--s1); }
+.gsteps li::marker { color: var(--accent); font-weight: 600; }
 tr.warnrow td { color: var(--dirty); }
 
 /* Script and deployment ids are long, unbroken and not meant to be read --

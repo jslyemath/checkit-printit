@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<!-- What Google shows once the script has its permissions (DESIGN 32).
+     Before this page there was none, and Google showed one headed
+     "Error": "Script function not found: doGet".
+
+     It names nothing -- no form, no course, nobody -- because the web
+     app is open to anyone with its address. -->
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&display=swap"
+        rel="stylesheet">
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --ink: #23262d;
+      --muted: #5d6270;
+      --line: #dde0e6;
+      --accent: #1f6e55;
+      --accent-soft: #e5f2ec;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1a1c21;
+        --card: #23262d;
+        --ink: #eef0f3;
+        --muted: #a7acb7;
+        --line: #3b3f48;
+        --accent: #7fd3ae;
+        --accent-soft: #23382f;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Figtree", ui-sans-serif, system-ui, -apple-system,
+                   "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      padding: 36px 32px 32px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      text-align: center;
+    }
+    .tick {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 20px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tick svg { width: 28px; height: 28px; }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    p {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .brand {
+      margin-top: 28px;
+      font-size: 12px;
+      letter-spacing: 0.02em;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="tick" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+           style="color: var(--accent)"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+    </div>
+    <h1>All set</h1>
+    <p>printit can use this form now. You can close this tab and go back
+      to printit.</p>
+    <div class="brand">printit</div>
+  </main>
+</body>
+</html>

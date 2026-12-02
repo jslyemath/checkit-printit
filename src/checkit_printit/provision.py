@@ -46,35 +46,55 @@ class NeedsAuthorization(ProvisionError):
         super().__init__(prompt(url))
 
 
-#: The two things that make the authorization page look like it failed
-#: when it worked. Separate from `prompt` so a browser can show them as
-#: prose next to a button, and the terminal can keep its paragraph,
-#: without the two drifting into different explanations.
-AUTHORIZE_NOTES = (
-    "It will say 'Unverified'. That only means Google has not reviewed it; "
-    "it is your script, in your own Drive.",
-    "When it works you will see 'Script function not found: doGet'. This "
-    "script answers POST and a browser sends GET, so that page is the "
-    "success.",
-    # Google runs the rest of a script without a permission it newly
-    # needs, so that page may not ask for it (2026-12-01). The editor's
-    # Run asks for every permission the script uses.
-    "If email is still refused after that: open the form, choose the "
-    "three-dot menu, then Apps Script; pick doPost, press Run, and allow. "
-    "It stops on an error about postData, which is expected: it was run "
-    "without a request, and did nothing.",
+#: What Google shows while it grants the script its permissions, and what
+#: to press, in order (DESIGN 32). Settings lists them on the card before
+#: he goes, and the terminal prints them: one list, so the two cannot
+#: explain Google differently. Until 2026-12-02 the last page was one
+#: headed "Error" -- "Script function not found: doGet" -- and the notes
+#: here called it the success; the script now ends on its own page.
+GRANT_STEPS = (
+    "Choose the Google account that owns this course's form.",
+    "Google says it hasn't verified this app. Click Advanced, then "
+    "\"Go to ... (unsafe)\". It is your own script in your own Drive; "
+    "Google has only not reviewed it.",
+    "Tick Select all, so the script may send email as you too, then click "
+    "Continue.",
+    "When the page says \"All set\", close the tab. printit notices by "
+    "itself.",
 )
+
+#: If email is still refused after those steps. Google runs the rest of a
+#: script without a permission it newly needs, so its page may not ask for
+#: it (2026-12-01); the editor's Run asks for every permission there is.
+GRANT_FALLBACK = (
+    "If email is still refused afterwards: open the form, choose the "
+    "three-dot menu, then Apps Script; pick doPost, press Run, and allow. "
+    "It stops on an error about postData, which is expected: it ran "
+    "without a request, and did nothing.")
+
+#: The same for signing in: clasp's consent, then clasp's own page, which
+#: printit cannot change.
+SIGN_IN_STEPS = (
+    "Choose the Google account that owns this course's form.",
+    "Allow clasp. It is Google's own tool for Apps Script; printit uses it "
+    "to make and update the form's script.",
+    "When the page says you are logged in, close the tab. printit notices "
+    "by itself.",
+)
+
+
+def numbered(steps):
+    """Steps as the terminal prints them."""
+    return "\n".join(f"  {k}. {step}" for k, step in enumerate(steps, 1))
 
 
 def prompt(url):
     """What to say when Google has not authorized the script yet."""
     return (
-        "Google has not authorized this script yet, so it refuses every "
-        "call.\n\n"
-        "Open this once, signed in as the form's owner, and grant the "
-        "permissions:\n\n"
+        "Google has not yet granted this script everything printit needs.\n\n"
+        "Open this, and grant the permissions:\n\n"
         f"    {url}\n\n"
-        + "\n\n".join(AUTHORIZE_NOTES)
+        + numbered(GRANT_STEPS) + "\n\n" + GRANT_FALLBACK
     )
 
 
@@ -109,7 +129,11 @@ def script_sources():
 #: printit stages `.gs`, so `Code.gs` and `Code.js` are not two files,
 #: they are one file twice -- which is what `clasp push` means by
 #: "Conflicting files found".
-OURS = frozenset({"Code", "Secret", "appsscript"})
+OURS = frozenset({"Code", "Secret", "appsscript", "Done"})
+
+#: The files printit copies into a course's script, as they are named in
+#: the package. `Done.html` is the page a browser gets (DESIGN 32).
+STAGED = ("Code.gs", "appsscript.json", "Done.html")
 
 #: Everything Apps Script keeps in a project. `.gs` and `.js` are the
 #: same thing; `.json` is the manifest; `.html` is a template.
@@ -143,7 +167,7 @@ def stage_script(space, secret):
     """Copy the script into the course and write the secret beside it."""
     target = clasp_dir(space)
     os.makedirs(target, exist_ok=True)
-    for name in ("Code.gs", "appsscript.json"):
+    for name in STAGED:
         shutil.copy(os.path.join(script_sources(), name),
                     os.path.join(target, name))
     with open(os.path.join(target, "Secret.gs"), "w", encoding="utf-8") as f:
@@ -386,7 +410,8 @@ def update_script(space, reach=reach):
                     "this course's script was set up by hand, so printit "
                     "does not know its project. In the form's Apps Script "
                     "editor, replace Code.gs with the one in "
-                    f"{script_sources()}, then Deploy > Manage deployments "
+                    f"{script_sources()} and add Done.html from there as an "
+                    "HTML file named Done, then Deploy > Manage deployments "
                     "> edit > New version.")
             stage_script(space, conn.secret)
             clasp_mod.clone(conn.script_id, directory)

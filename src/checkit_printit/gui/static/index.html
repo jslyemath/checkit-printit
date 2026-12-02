@@ -669,14 +669,25 @@
       </div>
     </section>
 
+    <!-- Who printit is signed in as, and, when it is not, what Google
+         will show before he goes there (DESIGN 32). The paragraph about
+         clasp lives behind the ?. -->
     <section class="annot">
       <div class="annot-head">
         <h3>Google</h3>
+        <button class="hint" type="button" aria-expanded="false"
+                aria-label="What signing in is for">?</button>
       </div>
       <div class="annot-body">
-        <p id="setup-google" class="muted"></p>
+        <p class="hint-text" hidden>printit signs in through clasp, Google&rsquo;s
+          own tool for Apps Script, and never sees your password. It is
+          needed to make, attach or update a form&rsquo;s script; pushing,
+          pulling and emailing do not need it. Google ends the sign-in after
+          a week or two whether or not it is used.</p>
+        <p id="setup-google" class="gstatus"></p>
+        <ol id="setup-signin-steps" class="gsteps" hidden></ol>
         <div class="toolbar">
-          <button id="setup-signin">Sign in to Google</button>
+          <button id="setup-signin" class="primary">Continue to Google</button>
         </div>
       </div>
     </section>
@@ -707,19 +718,26 @@
     <!-- Still a card, deliberately. A section does not get a boundary
          for being a section, but this is not a section: it is something
          blocking you, and a boundary is what says so. -->
+    <!-- The grant (DESIGN 32): what Google will show, in order, before he
+         goes -- he goes when he has read it -- and then this page watches
+         for the result itself. The editor route sits behind the ?. -->
     <div class="panel attention" id="setup-auth" hidden>
-      <h3>One step left: grant the script permission</h3>
-      <p>The form and the script exist and are recorded. Google will not let
-        anything call the script until you allow it once, signed in as the
-        form&rsquo;s owner.</p>
+      <header class="annot-head">
+        <h3>One more step: allow the script</h3>
+        <button class="hint" type="button" aria-expanded="false"
+                aria-label="Did that not work?">?</button>
+      </header>
+      <p id="setup-auth-fallback" class="hint-text" hidden></p>
+      <p>Google asks you, once, to let this course&rsquo;s script work with
+        the form and send email as you. In the tab that opens:</p>
+      <ol id="setup-auth-steps" class="gsteps"></ol>
       <div class="toolbar">
-        <button id="setup-authorize" class="primary">Open the permissions
-          page</button>
-        <button id="setup-authed">I have authorised it</button>
+        <button id="setup-authorize" class="primary">Continue to Google</button>
+        <span id="setup-authwait" class="gstatus" hidden></span>
+        <button id="setup-recheck" class="act" hidden>Check again</button>
+        <span class="spacer"></span>
         <button id="setup-copy" class="act">Copy the link instead</button>
-        <span id="setup-authwait" class="muted" hidden></span>
       </div>
-      <div id="setup-auth-notes"></div>
     </div>
 
     <section class="annot" id="setup-have" hidden>

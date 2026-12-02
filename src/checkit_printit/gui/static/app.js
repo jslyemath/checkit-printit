@@ -6408,11 +6408,10 @@ let attachAllowed = false;
 let googleState = { checking: true };
 
 async function signInToGoogle() {
-  /* One copy: the banner and the Setup view both start the same sign-in,
-     and clasp opens the browser itself. */
+  /* clasp opens the browser itself. No toast: the Google section says
+     it is waiting, with the steps still beside it (DESIGN 32). */
   try {
     await api("/api/google/login", {});
-    toast("A browser window should open. Sign in there.");
     refreshGoogle(true);
     if (setupState) loadSetup();
   } catch (err) { toast(err.message, true); }
@@ -6452,41 +6451,79 @@ function pollSignIn() {
   }, 4000);
 }
 
+/* Steps, as a numbered list: the one way this view draws what Google
+   will show (DESIGN 32). */
+function fillSteps(list, steps) {
+  list.textContent = "";
+  for (const text of steps || []) {
+    const li = document.createElement("li");
+    li.textContent = text;
+    list.appendChild(li);
+  }
+}
+
+/* A status line: a glyph and words. `tone` is "ok", "wait", "warn" or
+   "plain" (no glyph). */
+function statusLine(el, tone, words) {
+  el.textContent = "";
+  el.className = "gstatus " + tone;
+  if (tone === "ok") el.appendChild(icon("tick"));
+  else if (tone === "warn") el.appendChild(icon("warn"));
+  else if (tone === "wait") {
+    // The app's one spinner, the Print tab's.
+    const dot = document.createElement("span");
+    dot.className = "pspin";
+    dot.setAttribute("aria-hidden", "true");
+    el.appendChild(dot);
+  }
+  const span = document.createElement("span");
+  span.textContent = words;
+  el.appendChild(span);
+}
+
+/* The Google section (DESIGN 32): who printit is signed in as, or what
+   Google will show before he goes there. The paragraph about clasp is
+   behind the section's ?. */
+function renderGoogle(g) {
+  const line = document.getElementById("setup-google");
+  const steps = document.getElementById("setup-signin-steps");
+  const signin = document.getElementById("setup-signin");
+  let showSteps = false;
+  signin.hidden = false;
+  signin.disabled = true;
+  if (g.checking) {
+    statusLine(line, "wait", "Checking the Google sign-in…");
+  } else if (g.signingIn) {
+    statusLine(line, "wait", "Waiting for Google. Finish in the tab that "
+      + "opened; this page notices by itself.");
+    showSteps = true;
+    pollSignIn();
+  } else if (g.loggedIn) {
+    statusLine(line, "ok", g.account ? `Signed in as ${g.account}`
+                                     : "Signed in");
+    signin.hidden = true;
+  } else if (g.error) {
+    statusLine(line, "warn", "Could not check the sign-in: " + g.error);
+  } else {
+    // A sign-in that ended without one says how, rather than starting
+    // over as though nothing had happened.
+    const ended = g.lastAttempt && g.lastAttempt !== "done";
+    statusLine(line, ended ? "warn" : "plain",
+      ended ? "The sign-in did not finish: " + g.lastAttempt
+            : "Not signed in. Making, attaching or updating a form's "
+              + "script needs it. In the tab that opens:");
+    showSteps = true;
+    signin.disabled = false;
+  }
+  fillSteps(steps, g.steps);
+  steps.hidden = !showSteps;
+}
+
 function renderSetup() {
   const s = setupState;
   const g = googleState;
   document.getElementById("setup-checking").hidden = true;
-  const google = document.getElementById("setup-google");
-  const signin = document.getElementById("setup-signin");
-
-  if (g.checking) {
-    google.textContent = "Checking the Google sign-in…";
-    signin.disabled = true;
-  } else if (g.signingIn) {
-    google.textContent = "Waiting for the Google sign-in in your browser…";
-    signin.disabled = true;
-    pollSignIn();
-  } else if (g.loggedIn) {
-    google.textContent = "Signed in. printit uses clasp's own sign-in and "
-      + "never sees your password. Google expires these after a week or "
-      + "two whether or not you use them \u2014 which matters only for "
-      + "the steps on this page.";
-    signin.disabled = true;
-    signin.textContent = "Signed in";
-  } else if (g.error) {
-    google.textContent = "Could not check the sign-in: " + g.error;
-    signin.disabled = true;
-  } else {
-    // Says what it actually blocks. It used to say "nothing here can
-    // reach Google yet", which is false: pushing and pulling go
-    // through the deployed web app and its secret, not through clasp.
-    google.textContent = "Not signed in. Creating a form, deploying the "
-      + "script and re-authorizing it all need this. Pushing and pulling "
-      + "do not \u2014 those go through the web app address and its "
-      + "secret, which do not expire.";
-    signin.disabled = false;
-    signin.textContent = "Sign in to Google";
-  }
+  renderGoogle(g);
 
   /* Every button this view owns, every render. `runSetup` turns them all
      off while a call is in flight -- so that a second click cannot start a
@@ -6501,10 +6538,11 @@ function renderSetup() {
     "setup-create": ready && !s.connected,
     "setup-inspect": ready && !s.connected,
     "setup-attach": ready && !s.connected && attachAllowed,
-    // These two are plain HTTPS to the deployed script, so they do not
-    // need clasp -- only something to authorize.
-    "setup-authorize": need,
-    "setup-authed": need,
+    // These are plain HTTPS to the deployed script, so they do not need
+    // clasp -- only something to authorize. Not while the page is
+    // already watching for the answer (DESIGN 32).
+    "setup-authorize": need && !authTimer,
+    "setup-recheck": need,
     "setup-copy": need,
     // clasp pushes and redeploys, so this one does need the sign-in.
     "setup-update": ready && s.connected,
@@ -6517,19 +6555,18 @@ function renderSetup() {
   document.getElementById("setup-existing").hidden = s.connected;
 
   const auth = document.getElementById("setup-auth");
+  const wasHidden = auth.hidden;
   auth.hidden = !need;
   if (need) {
-    const notes = document.getElementById("setup-auth-notes");
-    notes.textContent = "";
-    for (const text of s.needsAuthorization.notes || []) {
-      const p = document.createElement("p");
-      p.className = "muted";
-      p.textContent = text;
-      notes.appendChild(p);
-    }
+    // What Google will show, in order, from the list the terminal prints
+    // too; the editor route behind the card's ? (DESIGN 32).
+    fillSteps(document.getElementById("setup-auth-steps"),
+              s.needsAuthorization.steps);
+    document.getElementById("setup-auth-fallback").textContent =
+      s.needsAuthorization.fallback || "";
     // The panel sits above Create, so pressing Create had scrolled the one
-    // thing left to do off the top of the window.
-    auth.scrollIntoView({ block: "center", behavior: "smooth" });
+    // thing left to do off the top of the window. Once, when it appears.
+    if (wasHidden) auth.scrollIntoView({ block: "center", behavior: "smooth" });
   } else {
     stopWaitingForAuth();
   }
@@ -6600,52 +6637,78 @@ function renderSetupSaid(said) {
 
 let authTimer = null;
 
+//: How long the page watches for the grant: ten minutes, every five
+//: seconds. Long enough for a slow sign-in; bounded, because each look
+//: asks Google, and when it runs out the card says so (DESIGN 32).
+const AUTH_WAIT_TRIES = 120;
+
 function stopWaitingForAuth() {
   if (authTimer) clearInterval(authTimer);
   authTimer = null;
+}
+
+/* The card's line about the wait: "waiting", "timeout", or "" for none.
+   Never a silent stop: until 2026-12-02 the watching ended after two
+   minutes without a word, and "I have authorised it" asked him to report
+   what the page can find out for itself. */
+function showAuthWait(state) {
   const note = document.getElementById("setup-authwait");
-  if (note) note.hidden = true;
+  note.hidden = !state;
+  document.getElementById("setup-recheck").hidden = state !== "timeout";
+  if (state === "waiting") {
+    statusLine(note, "wait", "Waiting for Google\u2026");
+  } else if (state === "timeout") {
+    statusLine(note, "plain", "Still waiting. Done in the Google tab?");
+  }
+}
+
+/* One look: has Google granted everything? `finish` is safe to repeat,
+   which is what makes asking it again and again allowed. */
+async function checkAuthOnce() {
+  let out;
+  try {
+    out = await api("/api/setup/finish",
+                    { title: (setupState.needsAuthorization || {}).title
+                             || "" });
+  } catch { return false; }                  // still refusing; keep waiting
+  if (out.needsAuthorization) return false;
+  stopWaitingForAuth();
+  showAuthWait("");
+  setupState = out;
+  renderSetup();
+  toast("All set: printit can use this form.");
+  return true;
 }
 
 function waitForAuth() {
-  /* Having granted the permission in another tab, there is nothing useful
-     left for a person to tell us -- so the page asks for itself instead of
-     making them come back and press a second button. `finish` is safe to
-     repeat, which is what makes this allowed.
-
-     Bounded: Google is being asked each time, and a page that polls for
-     ever because somebody wandered off is its own small bug. */
   stopWaitingForAuth();
-  const note = document.getElementById("setup-authwait");
-  note.textContent = "checking…";
-  note.hidden = false;
+  showAuthWait("waiting");
   let tries = 0;
   authTimer = setInterval(async () => {
-    if (++tries > 24) {                       // two minutes
+    if (++tries > AUTH_WAIT_TRIES) {
       stopWaitingForAuth();
+      showAuthWait("timeout");
+      renderSetup();
       return;
     }
-    let out;
-    try {
-      out = await api("/api/setup/finish",
-                      { title: (setupState.needsAuthorization || {}).title
-                               || "" });
-    } catch { return; }                       // still refusing; keep waiting
-    if (out.needsAuthorization) return;
-    stopWaitingForAuth();
-    setupState = out;
-    renderSetup();
-    toast("Connected");
+    await checkAuthOnce();
   }, 5000);
+  // Continue to Google goes quiet while the page watches.
+  renderSetup();
+}
+
+async function recheckAuth() {
+  showAuthWait("waiting");
+  if (!(await checkAuthOnce())) waitForAuth();
 }
 
 async function openAuthorizationPage() {
   /* The server opens it, in the instructor's own default browser, where
      they are already signed in. `window.open` opens wherever the page is,
-     and the page is often a pane with no Google session. */
+     and the page is often a pane with no Google session. The card's line
+     says it is waiting; no toast on top of it. */
   try {
     await api("/api/setup/authorize", {});
-    toast("Opened in your browser — this page will notice when it works.");
     waitForAuth();
   } catch (err) { toast(err.message, true); }
 }
@@ -6811,12 +6874,12 @@ async function runSetup(path, body) {
   try {
     setupState = await api(path, body);
     renderSetup();
-    if (setupState.needsAuthorization) {
-      // Straight there. The button existed because `window.open` needs a
-      // click to get past a popup blocker; the server has no such
-      // problem, so there is nothing for the instructor to do here.
-      await openAuthorizationPage();
-    } else if (setupState.connected) toast("Connected");
+    // Not straight to Google any more (DESIGN 32): the card says what
+    // Google will show, and he goes with Continue to Google once he has
+    // read it. Opened at once, Google was there before the card was.
+    if (!setupState.needsAuthorization && setupState.connected) {
+      toast("All set: printit can use this form.");
+    }
   } catch (err) {
     toast(err.message, true);
   } finally {
@@ -8318,19 +8381,16 @@ async function boot() {
       toast("Link copied.");
     } catch {
       // Clipboard access can be refused, and a dead button is worse than
-      // a visible link.
-      const box = document.getElementById("setup-auth-notes");
+      // a visible link. Under the steps, which are what it leads to.
       const p = document.createElement("p");
       p.className = "muted";
       p.style.overflowWrap = "anywhere";
       p.textContent = need.url;
-      box.prepend(p);
+      document.getElementById("setup-auth-steps").after(p);
     }
     waitForAuth();
   };
-  document.getElementById("setup-authed").onclick = () =>
-    runSetup("/api/setup/finish",
-             { title: (setupState.needsAuthorization || {}).title || "" });
+  document.getElementById("setup-recheck").onclick = recheckAuth;
   document.getElementById("setup-inspect").onclick = inspectScript;
   document.getElementById("setup-attach").onclick = () =>
     runSetup("/api/setup/attach",

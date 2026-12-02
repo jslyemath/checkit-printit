@@ -42,14 +42,16 @@ def test_the_script_is_looked_for_inside_the_package():
 
 
 def test_the_script_is_there():
-    for name in ("Code.gs", "appsscript.json"):
+    """Every file the push stages, the page Google ends on included
+    (DESIGN 32) -- one list, so a file added to it is checked here."""
+    for name in provision.STAGED:
         assert os.path.isfile(os.path.join(provision.script_sources(), name))
 
 
 def test_the_script_is_shipped():
     files = shipped()
-    assert "appsscript/Code.gs" in files
-    assert "appsscript/appsscript.json" in files
+    for name in provision.STAGED:
+        assert f"appsscript/{name}" in files
 
 
 def test_the_rest_of_what_runs_is_shipped():

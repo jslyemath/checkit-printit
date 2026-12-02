@@ -254,9 +254,9 @@ the code and docs use against it; `tools/docs.py` checks this table.
 
 ### Google
 
-- **Push and pull need no Google sign-in**: they are an HTTPS POST with the
-  secret in `secrets/form-secret.toml`. clasp is for creating and
-  deploying only. A lapsed clasp sign-in stops nothing but provisioning.
+- **Push and pull need no Google sign-in**: an HTTPS POST with the secret
+  in `secrets/`; clasp is for provisioning only. What Google will show is
+  `provision.GRANT_STEPS` / `SIGN_IN_STEPS`; a grant ends on `Done.html`.
 - **The web app URL is a credential too**; both live in `secrets/`, never
   in `form.toml`.
 - printit owns four slots on the form; the rest is his.

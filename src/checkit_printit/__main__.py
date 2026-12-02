@@ -187,9 +187,10 @@ def _ensure_login():
             return
     except provision_mod.ProvisionError as exc:
         raise click.ClickException(str(exc))
-    click.echo("signing in to Google -- a browser window will open.")
-    click.echo("  (this uses clasp's own sign-in; printit never sees your "
-               "password)")
+    click.echo("signing in to Google -- a browser window will open:")
+    # The steps Settings shows too, from the one list (DESIGN 32).
+    click.echo(provision_mod.numbered(provision_mod.SIGN_IN_STEPS))
+    click.echo("  (clasp's own sign-in; printit never sees your password)")
     try:
         provision_mod.sign_in()
     except provision_mod.ProvisionError as exc:
@@ -334,8 +335,9 @@ def form_setup(space):
     script = provision_mod.script_sources()
     click.echo("")
     click.echo("1. Open the form, then the three-dot menu > Apps Script.")
-    click.echo(f"2. Paste in the script from {script}")
-    click.echo("   (or `clasp clone <scriptId>` there and `clasp push`).")
+    click.echo(f"2. Paste in the script from {script}: Code.gs, and Done.html")
+    click.echo("   as an HTML file named Done -- the page shown when Google is")
+    click.echo("   done (or `clasp clone <scriptId>` there and `clasp push`).")
     click.echo("3. Project Settings > Script Properties > add:")
     click.echo("")
     click.echo(f"      PRINTIT_SECRET = {conn.secret}")

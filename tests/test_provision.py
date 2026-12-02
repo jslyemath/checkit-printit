@@ -429,8 +429,66 @@ class TestAScriptThatCanMail:
         """Opening the web app may not ask for a permission Google lets
         the rest of the script run without; the script editor's Run
         always asks. Said on the card, without a URL in the prose."""
-        notes = " ".join(provision_mod.AUTHORIZE_NOTES)
-        assert "doPost" in notes and "Run" in notes
+        fallback = provision_mod.GRANT_FALLBACK
+        assert "doPost" in fallback and "Run" in fallback
+        assert "https://" not in fallback
+
+
+class TestConnectingCalmly:
+    """DESIGN 32: what printit controls of connecting to Google."""
+
+    def script_file(self, name):
+        with open(os.path.join(provision_mod.script_sources(), name),
+                  encoding="utf-8") as f:
+            return f.read()
+
+    def test_the_script_ends_on_a_page_of_its_own(self):
+        """Not Google's "Error: Script function not found: doGet"."""
+        code = self.script_file("Code.gs")
+        assert "function doGet(" in code
+        assert "createHtmlOutputFromFile('Done')" in code
+        assert "All set" in self.script_file("Done.html")
+
+    def test_the_page_names_nothing(self):
+        """Anyone with the web app's address can open it, so it is plain
+        HTML: no template that could print the form, the course or a
+        student."""
+        page = self.script_file("Done.html")
+        assert "<?" not in page and "{{" not in page
+
+    def test_a_push_carries_the_page(self, space):
+        where = provision_mod.stage_script(space, "s")
+        assert os.path.isfile(os.path.join(where, "Done.html"))
+        assert "Done" in provision_mod.OURS, \
+            "a clone's Done.html would be pushed beside ours as a conflict"
+
+    def test_the_signed_in_account_is_read_from_clasp(self, monkeypatch):
+        """clasp 3.4.1's own words, with an invented address."""
+        said = ("You are logged in as someone@example.invalid.\n"
+                "OAuth client ID: 1.apps.googleusercontent.com (google-provided).\n")
+        monkeypatch.setattr(clasp_mod, "run", lambda *a, **k: (0, said))
+        assert clasp_mod.authorized_user() == "someone@example.invalid"
+
+    def test_an_account_clasp_will_not_give_is_empty_not_an_error(
+            self, monkeypatch):
+        monkeypatch.setattr(clasp_mod, "run", lambda *a, **k: (1, "no"))
+        assert clasp_mod.authorized_user() == ""
+
+    def test_settings_is_told_the_account_and_the_steps(self, monkeypatch):
+        monkeypatch.setattr(clasp_mod, "logged_in", lambda: True)
+        monkeypatch.setattr(clasp_mod, "authorized_user",
+                            lambda: "someone@example.invalid")
+        monkeypatch.setattr(gui_mod, "GOOGLE", gui_mod.Google())
+        out = gui_mod.api_google(None, {"force": True})
+        assert out["account"] == "someone@example.invalid"
+        assert out["steps"] == list(provision_mod.SIGN_IN_STEPS)
+
+    def test_signed_out_there_is_no_account(self, monkeypatch):
+        monkeypatch.setattr(clasp_mod, "logged_in", lambda: False)
+        monkeypatch.setattr(clasp_mod, "authorized_user",
+                            lambda: pytest.fail("asked who, signed out"))
+        monkeypatch.setattr(gui_mod, "GOOGLE", gui_mod.Google())
+        assert gui_mod.api_google(None, {"force": True})["account"] == ""
 
 
 class TestTheSetupView:
@@ -491,27 +549,36 @@ class TestTheSetupView:
         out = gui_mod.api_setup_create(course, {"title": "Mine"})
         assert out["needsAuthorization"]["title"] == "Mine"
 
-    def test_it_sends_the_notes_and_not_the_terminal_paragraph(
+    def test_it_sends_the_steps_and_not_the_terminal_paragraph(
             self, course, monkeypatch):
         """The page puts the URL on a button, so repeating it as text is
-        noise -- but the explanation of 'Unverified' and the doGet message
-        still has to be there, and has to be the same explanation the CLI
-        gives."""
+        noise -- but what Google will show still has to be there, in order,
+        and the same as the CLI says it (DESIGN 32)."""
         monkeypatch.setattr(
             provision_mod, "create_form",
             lambda *a, **k: (_ for _ in ()).throw(
                 provision_mod.NeedsAuthorization("https://script.example/x/exec")))
         need = gui_mod.api_setup_create(course, {})["needsAuthorization"]
-        assert need["notes"] == list(provision_mod.AUTHORIZE_NOTES)
-        assert "Unverified" in " ".join(need["notes"])
-        assert "https://" not in " ".join(need["notes"]),             "the url belongs on the button, not in the prose"
+        assert need["steps"] == list(provision_mod.GRANT_STEPS)
+        assert need["fallback"] == provision_mod.GRANT_FALLBACK
+        said = " ".join(need["steps"])
+        assert "verified" in said and "Select all" in said
+        assert "https://" not in said, \
+            "the url belongs on the button, not in the prose"
+
+    def test_the_steps_no_longer_end_on_an_error_page(self):
+        """Until 2026-12-02 the last page was headed "Error" and the notes
+        called it the success. The script has its own page now."""
+        said = " ".join(provision_mod.GRANT_STEPS)
+        assert "doGet" not in said and "All set" in said
 
     def test_the_two_front_ends_give_one_explanation(self):
-        """`prompt` is what the terminal prints. If the notes drift out of
+        """`prompt` is what the terminal prints. If the steps drift out of
         it, the app and the CLI start explaining Google differently."""
         said = provision_mod.prompt("https://script.example/x/exec")
-        for note in provision_mod.AUTHORIZE_NOTES:
-            assert note in said
+        for step in provision_mod.GRANT_STEPS:
+            assert step in said
+        assert provision_mod.GRANT_FALLBACK in said
         assert "https://script.example/x/exec" in said
 
     def test_a_real_failure_is_still_an_error(self, course, monkeypatch):

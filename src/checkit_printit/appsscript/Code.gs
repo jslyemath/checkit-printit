@@ -59,6 +59,19 @@ var SECRET_PROPERTY = 'PRINTIT_SECRET';
  */
 var VERSION = 2;
 
+/**
+ * The page a browser gets: Done.html, shown once Google has granted the
+ * script its permissions (DESIGN 32). With no doGet, Google showed a page
+ * headed "Error" -- "Script function not found: doGet" -- at the end of
+ * every grant. It names nothing: anyone with the address can open it.
+ * HtmlService needs no permission of its own.
+ */
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('Done')
+      .setTitle('printit')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
 function doPost(e) {
   try {
     var body = JSON.parse(e.postData.contents);

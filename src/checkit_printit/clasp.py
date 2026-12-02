@@ -13,6 +13,7 @@ for a once-a-semester operation costs a few seconds and no setup.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -121,6 +122,22 @@ def logged_in():
     if any(sign in lowered for sign in NEEDS_LOGIN):
         return False
     raise ClaspError(f"could not tell whether clasp is logged in:\n{output.strip()}")
+
+
+def authorized_user():
+    """The Google account clasp is signed in as, or "" if it will not say.
+
+    Shown on Settings so the account Google asks for can be checked against
+    the one printit uses: granting the script as a different account is one
+    way the grant fails to take (DESIGN 32). Informational, so a reply it
+    cannot read is "", never a refusal.
+    """
+    code, output = run(["show-authorized-user"], check=False, timeout=120)
+    if code != 0:
+        return ""
+    found = re.search(r"logged in as\s+(\S+@[^\s]+?)\.?\s*$", output,
+                      re.IGNORECASE | re.MULTILINE)
+    return found.group(1) if found else ""
 
 
 def login(timeout=300):

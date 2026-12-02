@@ -400,6 +400,8 @@ class Google:
         self.error = ""
         self.signing_in = False
         self.last_attempt = ""
+        #: Who clasp is signed in as, when it says (DESIGN 32).
+        self.account = ""
 
     def status(self, force=False):
         import time
@@ -408,16 +410,21 @@ class Google:
             try:
                 self.ok = clasp_mod.logged_in()
                 self.error = ""
+                # Asked in the same check, so the page names the account
+                # it is signed in as -- the one Google should be shown.
+                self.account = clasp_mod.authorized_user() if self.ok else ""
             except clasp_mod.ClaspError as exc:
                 # Not the same as "signed out": something else is wrong, and
                 # offering a sign-in button would send the instructor round a
                 # loop that cannot fix it.
                 self.ok = None
                 self.error = str(exc)
+                self.account = ""
             self.checked_at = time.time()
         return {"loggedIn": self.ok, "error": self.error,
                 "signingIn": self.signing_in,
-                "lastAttempt": self.last_attempt}
+                "lastAttempt": self.last_attempt,
+                "account": self.account}
 
     def sign_in(self):
         """Start clasp's browser sign-in. Returns at once.
@@ -450,7 +457,10 @@ GOOGLE = Google()
 
 
 def api_google(_course, body):
-    return GOOGLE.status(force=bool(body.get("force")))
+    # The sign-in steps ride along, so the page shows the terminal's own
+    # words before it sends him to Google (DESIGN 32).
+    return {**GOOGLE.status(force=bool(body.get("force"))),
+            "steps": list(provision_mod.SIGN_IN_STEPS)}
 
 
 def api_google_login(_course, _body):
@@ -732,9 +742,11 @@ def _provisioning(course, work, title=""):
         state["said"] = []
         state["needsAuthorization"] = {
             "url": needs.url,
-            # The notes, not the terminal's paragraph: the page puts the
-            # URL on a button, so repeating it as text is noise.
-            "notes": list(provision_mod.AUTHORIZE_NOTES),
+            # The steps, not the terminal's paragraph: the page puts the
+            # URL on a button, so repeating it as text is noise. The same
+            # steps the terminal numbers (DESIGN 32).
+            "steps": list(provision_mod.GRANT_STEPS),
+            "fallback": provision_mod.GRANT_FALLBACK,
             "title": title,
         }
         return state
