@@ -351,6 +351,88 @@ class TestAttachingToAFormThatAlreadyHasAScript:
             assert filed.count(ours) == 1, (ours, seen["at"])
 
 
+class TestAScriptThatCanMail:
+    """Reached only once it may mail (2026-12-01). Google ran MAT 106's
+    updated script for `ping` and refused only `MailApp`, so a ping on
+    its own reported the update a success, the grant step never showed,
+    and the first email was refused."""
+
+    URL = "https://script.google.com/macros/s/DEP1/exec"
+    #: Google's own words, as the email panel showed them.
+    REFUSED = ("Exception: You do not have permission to call "
+               "MailApp.getRemainingDailyQuota. Required permissions: "
+               "https://www.googleapis.com/auth/script.send_mail")
+
+    def script(self, monkeypatch, version, may_mail=True):
+        """The script as Google runs it: `ping` always answers; `quota`
+        only once mailing is allowed. Records what it was asked."""
+        asked = []
+
+        def call(conn, what, payload=None):
+            asked.append(what)
+            if what == "ping":
+                return {"ok": True, "version": version, "form": "F"}
+            if what == "quota":
+                if may_mail:
+                    return {"ok": True, "remaining": 1500}
+                raise form_mod.FormError(self.REFUSED)
+            raise AssertionError(f"the script was asked to {what}")
+        monkeypatch.setattr(form_mod, "call", call)
+        return asked
+
+    def conn(self):
+        return form_mod.Connection(url=self.URL, secret="s")
+
+    def test_without_the_mail_permission_it_needs_authorizing(
+            self, monkeypatch):
+        self.script(monkeypatch, 2, may_mail=False)
+        with pytest.raises(provision_mod.NeedsAuthorization) as caught:
+            provision_mod.reach(self.conn())
+        assert caught.value.url == self.URL
+
+    def test_with_it_the_script_is_reached(self, monkeypatch):
+        asked = self.script(monkeypatch, 2)
+        assert provision_mod.reach(self.conn())["version"] == 2
+        assert asked == ["ping", "quota"]
+
+    def test_a_script_too_old_to_mail_is_not_asked_about_mail(
+            self, monkeypatch):
+        """Version 1 has no `quota`; asking would be refused for that,
+        and it would read as a permission still to grant."""
+        asked = self.script(monkeypatch, 1)
+        provision_mod.reach(self.conn())
+        assert asked == ["ping"]
+
+    def test_update_the_script_ends_on_the_grant_step(self, space,
+                                                      monkeypatch):
+        """The Settings button. Until mail is allowed it answers with the
+        card and its link, not "updated" -- which is what it said."""
+        path = course_mod.path_for(space)
+        conn = form_mod.load(path)
+        conn.url, conn.secret, conn.script_id = self.URL, "s", "SCRIPT1"
+        form_mod.save(path, conn)
+        os.makedirs(provision_mod.clasp_dir(space), exist_ok=True)
+        with open(os.path.join(provision_mod.clasp_dir(space), ".clasp.json"),
+                  "w", encoding="utf-8") as f:
+            f.write("{}")
+        done = []
+        monkeypatch.setattr(clasp_mod, "push", lambda d: done.append("push"))
+        monkeypatch.setattr(clasp_mod, "update_deployment",
+                            lambda d, dep, description="": done.append(dep))
+        self.script(monkeypatch, 2, may_mail=False)
+
+        out = gui_mod.api_setup_update_script(gui_mod.Course(space), {})
+        assert done == ["push", "DEP1"], "the update itself did not run"
+        assert out["needsAuthorization"]["url"] == self.URL
+
+    def test_the_card_says_what_to_do_if_email_is_still_refused(self):
+        """Opening the web app may not ask for a permission Google lets
+        the rest of the script run without; the script editor's Run
+        always asks. Said on the card, without a URL in the prose."""
+        notes = " ".join(provision_mod.AUTHORIZE_NOTES)
+        assert "doPost" in notes and "Run" in notes
+
+
 class TestTheSetupView:
     @pytest.fixture
     def course(self, space):

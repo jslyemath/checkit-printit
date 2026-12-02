@@ -4876,6 +4876,18 @@ reports a version from `ping`; until it reports the version that can
 mail, the button explains that one step is left and the link goes to
 Settings, rather than failing on the first student.
 
+**Corrected 2026-12-01, on his own course.** The update does not stop
+every call. Google ran MAT 106's updated script for `ping`, push and
+pull, and refused only `MailApp` ("You do not have permission to call
+MailApp.getRemainingDailyQuota"). So the update reported success, the
+grant card never showed, and the email panel sent him to a card that
+was not there. Now `provision.reach` asks a script new enough to mail
+for its allowance (`quota`, which sends nothing) and treats a refusal
+as "needs authorizing": Update the script ends on the card, and the
+card's own check waits until mail is allowed. Opening the web app may
+not ask for a permission the rest of the script runs without, so the
+card also says the sure way: the script editor, `doPost`, Run, Allow.
+
 ### Testing without emailing anyone
 
 No test sends mail: `form.call` is replaced, or `urlopen` beneath it

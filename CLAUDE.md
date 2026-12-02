@@ -271,8 +271,8 @@ the code and docs use against it; `tools/docs.py` checks this table.
   Google identity printit has. One request per student.
 - **The script must report version 2** (`ping`); an older one is refused
   before the first email. Settings' "Update the script" pushes and
-  `update-deployment`s (same URL), and then **every call, push and pull
-  included, waits** until he grants the new permission once.
+  `update-deployment`s (same URL), then **ends on the grant card until mail
+  is allowed**: Google refuses only `MailApp`, so `reach` asks `quota` too.
 - **A `mail` request is never retried and a timeout is never recorded**
   (`form.FormTimeout`): Google may have sent it. Everything else in
   `form.call` still retries.

@@ -56,6 +56,13 @@ AUTHORIZE_NOTES = (
     "When it works you will see 'Script function not found: doGet'. This "
     "script answers POST and a browser sends GET, so that page is the "
     "success.",
+    # Google runs the rest of a script without a permission it newly
+    # needs, so that page may not ask for it (2026-12-01). The editor's
+    # Run asks for every permission the script uses.
+    "If email is still refused after that: open the form, choose the "
+    "three-dot menu, then Apps Script; pick doPost, press Run, and allow. "
+    "It stops on an error about postData, which is expected: it was run "
+    "without a request, and did nothing.",
 )
 
 
@@ -164,11 +171,27 @@ def reach(conn):
 
     Raising rather than prompting: the two front ends want different things
     from that moment -- the CLI can wait for a keypress, a web page cannot.
+
+    **A script that can mail is reached only when it may mail.** Google
+    runs the rest of a script whose new permission has not been granted,
+    and refuses just the call that needs it: on 2026-12-01 MAT 106's
+    updated script answered `ping`, so "Update the script" reported
+    success and never showed the grant step, and the first email was
+    refused with "You do not have permission to call MailApp". So a
+    script new enough to mail is asked its allowance too (`quota`, which
+    sends nothing), and a refusal there is the same "needs authorizing".
     """
+    from . import mailing as mailing_mod
     try:
-        return form_mod.call(conn, "ping")
+        answer = form_mod.call(conn, "ping")
     except form_mod.FormError as exc:
         raise NeedsAuthorization(conn.url, exc) from None
+    if int(answer.get("version") or 1) >= mailing_mod.MAIL_VERSION:
+        try:
+            form_mod.call(conn, "quota")
+        except form_mod.FormError as exc:
+            raise NeedsAuthorization(conn.url, exc) from None
+    return answer
 
 
 def deploy_and_record(space, directory, conn, rename_to="", reach=reach):
@@ -340,10 +363,12 @@ def update_script(space, reach=reach):
     new one made, so the URL in `secrets/` stays right. Touches nothing
     on the form.
 
-    **A new permission stops every call until it is granted**, push and
-    pull included: Google will not run any of the script for a caller
-    until its owner has allowed what it now asks for. So this ends in
-    `reach`, which raises `NeedsAuthorization` with the link.
+    **A new permission has to be granted before the script can mail.**
+    Google still runs the rest of it -- push and pull carry on -- and
+    refuses only the mail calls; this was believed the other way round
+    until 2026-12-01. So this ends in `reach`, which asks the script its
+    mail allowance and raises `NeedsAuthorization`, with the link, when
+    it is refused.
     """
     conn = _course_conn(space)
     if not conn.ready:

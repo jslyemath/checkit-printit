@@ -4140,10 +4140,14 @@ def api_email_ready(course, _body):
     except mailing_mod.MailError as exc:
         return {"ready": False, "settings": True, "reason": str(exc)}
     except form_mod.FormError as exc:
+        # Since 2026-12-01 Update the script ends on the grant step when
+        # mail is refused, so pressing it again is the way to the card --
+        # before, the card never showed and this sentence sent him to it.
         return {"ready": False, "settings": True,
                 "reason": f"The form script did not answer ({exc}). If it "
-                          f"was just updated, grant its new permission on "
-                          f"Settings."}
+                          f"was just updated, press Update the script on "
+                          f"Settings again: it ends on the step that grants "
+                          f"the new permission."}
 
 
 class Mailing:
