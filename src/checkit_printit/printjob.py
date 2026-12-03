@@ -667,8 +667,16 @@ def shared_jobs_root():
 
 
 def _stem(draft):
+    return run_name(draft["title"], draft["date"])
+
+
+def run_name(title, date):
+    """What a run of this title and date is called: its job folder, its
+    output folder, and its `run_id` in the record. The Print job tab
+    asks by this whether a title and date are taken (DESIGN 36);
+    `test_print_taken.py` holds it to the name a build records."""
     from .runner import safe_name
-    return safe_name(f"{draft['title']} {draft['date']}".strip())
+    return safe_name(f"{title} {date}".strip())
 
 
 def folder_for(space, draft, root=None):

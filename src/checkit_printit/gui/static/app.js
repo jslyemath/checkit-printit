@@ -930,7 +930,12 @@ const GLYPH = {
              { d: "M3.5 9.5h17M8 3v4M16 3v4" }],
   folder: "M3.5 7a1.7 1.7 0 0 1 1.7-1.7h4l2 2h7.6a1.7 1.7 0 0 1 1.7 1.7"
     + "v8.8a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7z",
-  pull: "M12 3.5v11.5M7 10l5 5 5-5M5 20.5h14",
+  /* Two arrows chasing round: refresh, for pulling the form's answers
+     again (DESIGN 33). `reset`'s arc and head, twice, turned half a
+     circle, so it cannot be mistaken for Empty's one arrow on the same
+     tab. */
+  refresh: "M4.6 12a7.4 7.4 0 0 1 12.6-5.3M19.6 4.4v4.2h-4.2"
+    + "M19.4 12a7.4 7.4 0 0 1-12.6 5.3M4.4 19.6v-4.2h4.2",
   person: [{ o: [12, 8, 3.8] }, { d: "M4.5 20.5a7.5 7.5 0 0 1 15 0" }],
   idcard: [{ r: [3, 5.5, 18, 13, 2] }, { d: "M7 10.5h3.5M7 14.5h6M15 10.5h2" }],
   code: [{ r: [3.5, 3.5, 6.5, 6.5, 1] }, { r: [14, 3.5, 6.5, 6.5, 1] },
@@ -1350,7 +1355,13 @@ function show(id) {
     // Reloaded every time, not only the first. It used to load once, so a
     // name edited in Roster and saved never reached this table until the
     // print job itself was saved -- which read as the table being stale.
-    if (id === "print") loadPrint();
+    // And pulled, when there is a form (DESIGN 33): drawn from what is
+    // stored first, so nothing waits on Google, then refreshed. The
+    // dropdown listed only what had been pulled, and on 2026-12-02 the
+    // day's 25 answers were on the form and not in it.
+    if (id === "print") loadPrint().then(() => {
+      if (printState && printState.hasForm) pullResponses(true);
+    });
     if (id === "setup") loadSetup();
     if (id === "scans") scanSetup();
     if (id === "seating") loadSeating();
@@ -6713,14 +6724,23 @@ async function openAuthorizationPage() {
   } catch (err) { toast(err.message, true); }
 }
 
-/* The four scalars at the top of `course.toml`. Two of them print in the
+/* The scalars at the top of `course.toml`. Two of them print in the
    corner of every page and there was nowhere at all to set them, which
-   is how a whole run shipped with a blank corner. */
-const IDENTITY_FIELDS = ["name", "code", "semester", "professor"];
+   is how a whole run shipped with a blank corner. A second copy of
+   `course.IDENTITY`, held to it by test_course_identity.py. */
+const IDENTITY_FIELDS = ["name", "code", "semester", "professor", "email_name"];
 
 function identityInputs() {
   return IDENTITY_FIELDS.map(k => [k, document.getElementById(
     "course-" + k)]);
+}
+
+/* Left empty, emails sign with the print name (`course.email_name`,
+   DESIGN 33), so the empty email field shows that name, greyed, and
+   follows it as it is typed. */
+function showEmailFallback() {
+  const print = document.getElementById("course-professor").value.trim();
+  document.getElementById("course-email_name").placeholder = print || "Same as print";
 }
 
 function fillIdentity(identity) {
@@ -6729,13 +6749,17 @@ function fillIdentity(identity) {
     input.dataset.saved = input.value;
     input.oninput = refreshSetupDirty;
   }
+  document.getElementById("course-professor").oninput = () => {
+    showEmailFallback();
+    refreshSetupDirty();
+  };
+  showEmailFallback();
   refreshSetupDirty();
 }
 
-/* The email template (DESIGN 21): one for every course, in the home, so
-   it is the one thing on this tab that is not this course's. It shares
-   the tab's save bar -- one bar per tab -- and the bar says which of the
-   two is unsaved. */
+/* The email template (DESIGN 21): this course's own since DESIGN 34. It
+   shares the tab's save bar -- one bar per tab -- and the bar says which
+   of the two is unsaved. */
 function templateInputs() {
   return [document.getElementById("tpl-subject"),
           document.getElementById("tpl-body")];
@@ -6748,22 +6772,126 @@ function fillTemplate(t) {
   for (const input of templateInputs()) {
     input.dataset.saved = input.value;
     input.oninput = refreshSetupDirty;
+    input.onfocus = () => { tplState.last = input; };
   }
-  // The fields go behind the `?`, never into the template: a template
-  // that documents its own syntax has the documentation read as syntax.
-  const list = document.getElementById("tpl-fields");
+  // The fields go beside the template and behind the `?`, never into it:
+  // a template that documents its own syntax has the documentation read
+  // as syntax.
+  fillDefinitions(document.getElementById("tpl-fields"),
+                  Object.entries(t.fields || {}).map(
+                    ([name, what]) => [`{{${name}}}`, what]));
+  const dated = (t.dated || [])[0];
+  fillDefinitions(document.getElementById("tpl-formats"),
+                  dated ? Object.entries(t.formats || {}).filter(([f]) => f)
+                    .map(([f, today]) => [`{{${dated}:${f}}}`, today]) : []);
+  fieldChips(document.getElementById("tpl-chips"), t, insertField);
+  // Still on the file every course shared (DESIGN 34): said once, until
+  // the first save gives the course its own.
+  document.getElementById("tpl-source").hidden = t.source !== "shared";
+  document.getElementById("tpl-error").hidden = true;
+  showTemplateMode("edit");
+  refreshSetupDirty();
+}
+
+/* A `<dl>` of [term in code, what it means]: the `?` text's lists. */
+function fillDefinitions(list, pairs) {
   list.textContent = "";
-  for (const [name, what] of Object.entries(t.fields || {})) {
+  for (const [term, what] of pairs) {
     const dt = document.createElement("dt");
     const code = document.createElement("code");
-    code.textContent = `{{${name}}}`;
+    code.textContent = term;
     dt.appendChild(code);
     const dd = document.createElement("dd");
     dd.textContent = what;
     list.append(dt, dd);
   }
-  document.getElementById("tpl-error").hidden = true;
+}
+
+/* The fields as chips (DESIGN 35), in the server's order: a click hands
+   `{{name}}` to `onPick`; the hover says what the field is and, for a
+   date, how each format prints today. One function, so the send panel
+   can take it later. `t` is what `/api/email/template` returns. */
+function fieldChips(host, t, onPick) {
+  host.textContent = "";
+  const dated = new Set(t.dated || []);
+  for (const [name, what] of Object.entries(t.fields || {})) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "act chip";
+    b.textContent = name;
+    b.title = dated.has(name)
+      ? [what, ...Object.entries(t.formats || {}).map(
+          ([f, today]) => `{{${name}${f ? ":" + f : ""}}}  ${today}`)].join("\n")
+      : what;
+    b.onclick = () => onPick(`{{${name}}}`);
+    host.appendChild(b);
+  }
+}
+
+/* Where a chip's field goes: the Subject or Body last typed in (Body
+   until one has been), at its cursor, replacing a selection -- or just
+   after the tag the cursor is inside, rather than splitting it. From
+   the preview, back to the template first: the field is wanted there. */
+const tplState = { last: null, mode: "edit", asked: 0 };
+
+function insertField(tag) {
+  showTemplateMode("edit");
+  const input = tplState.last || document.getElementById("tpl-body");
+  input.focus();
+  let { selectionStart: from, selectionEnd: to } = input;
+  const before = input.value.slice(0, from);
+  if (from === to && before.lastIndexOf("{{") > before.lastIndexOf("}}")) {
+    const close = input.value.indexOf("}}", from);
+    if (close !== -1) {
+      from = to = close + 2;
+      if (input.value[from] === "}") from = to = from + 1;   // {{{x}}}
+    }
+  }
+  input.setRangeText(tag, from, to, "end");
   refreshSetupDirty();
+}
+
+/* Edit or Preview: one pane, the template or the email it makes. The
+   preview is the server's (`/api/email/preview`), through the code a
+   send uses, of what is in the boxes now, saved or not. */
+function showTemplateMode(mode) {
+  tplState.mode = mode;
+  const track = document.getElementById("tpl-mode");
+  if (!track.classList.contains("track")) {
+    makeTrack({ el: track, size: "tight", label: "Template or preview",
+                value: mode, onPick: showTemplateMode,
+                choices: [{ value: "edit", text: "Edit" },
+                          { value: "preview", text: "Preview" }] });
+  }
+  setTrack(track, mode);
+  const preview = document.getElementById("tpl-preview");
+  document.getElementById("tpl-edit").hidden = mode !== "edit";
+  preview.hidden = mode !== "preview";
+  const error = document.getElementById("tpl-error");
+  if (error.dataset.from === "preview") error.hidden = true;
+  if (mode === "preview") loadTemplatePreview(preview, error);
+}
+
+async function loadTemplatePreview(pre, error) {
+  const asked = ++tplState.asked;
+  const [subject, body] = templateInputs();
+  pre.textContent = "";
+  let out;
+  try {
+    out = await api("/api/email/preview",
+                    { subject: subject.value, body: body.value });
+  } catch (err) { toast(err.message, true); return; }
+  if (asked !== tplState.asked || tplState.mode !== "preview") return;
+  if (out.error) {
+    // Said where a save's refusal is said: the same template, the same
+    // place.
+    error.textContent = out.error;
+    error.dataset.from = "preview";
+    error.hidden = false;
+    pre.hidden = true;
+    return;
+  }
+  pre.textContent = `${out.subject}\n\n${out.body}`;
 }
 
 async function loadTemplate() {
@@ -6787,8 +6915,10 @@ function refreshSetupDirty() {
    only way out of a half-typed change was to remember what was there. */
 function revertSetup() {
   for (const [, input] of identityInputs()) input.value = input.dataset.saved || "";
+  showEmailFallback();
   for (const input of templateInputs()) input.value = input.dataset.saved || "";
   document.getElementById("tpl-error").hidden = true;
+  if (tplState.mode === "preview") showTemplateMode("preview");
   refreshSetupDirty();
 }
 
@@ -6811,6 +6941,7 @@ async function saveSetup() {
       // Said beside the boxes as well as in a toast: the toast goes, and
       // the field it names is still wrong.
       error.textContent = err.message;
+      error.dataset.from = "save";
       error.hidden = false;
       toast(err.message, true);
       return;
@@ -7129,6 +7260,42 @@ function tallies() {
 
 /* What stops a build, each with the control that fixes it. A courtesy:
    the server refuses a bad build whatever this says (DESIGN 23). */
+/* Whether the title and date typed already name a run in the record,
+   and whether it is graded (DESIGN 36). The server answers, because it
+   names runs as the build does; the tab never works out a folder name.
+   `key` is the title and date the answer is for, so an answer for a
+   title typed over since is never used. */
+let printTaken = { key: null, run: null, error: "" };
+let takenTimer = null;
+
+function takenKey() { return JSON.stringify([draft.title || "", draft.date || ""]); }
+
+/* The run this title and date would replace, or null -- only from an
+   answer about what is typed now. */
+function takenRun() {
+  return printTaken.key === takenKey() ? printTaken.run : null;
+}
+
+/* Ask again once typing pauses, if what is typed has changed. */
+function checkTaken() {
+  if (!draft || takenKey() === printTaken.key) return;
+  clearTimeout(takenTimer);
+  takenTimer = setTimeout(askTaken, 250);
+}
+
+async function askTaken() {
+  clearTimeout(takenTimer);
+  const key = takenKey();
+  let run = null, error = "";
+  try {
+    run = (await api("/api/print/taken",
+                     { title: draft.title || "", date: draft.date || "" })).run;
+  } catch (err) { error = err.message; }
+  if (key !== takenKey()) { checkTaken(); return; }  // typed on meanwhile
+  printTaken = { key, run, error };
+  renderBuildButton();
+}
+
 function blockers() {
   const out = [];
   const go = (sel) => () => flashControl(document.querySelector(sel));
@@ -7136,6 +7303,16 @@ function blockers() {
   if (!printState.hasBank) out.push({ text: "This course names no bank", go: () => {} });
   if (!printState.hasRoster || !printState.hasBank) return out;
   if (!draft.date) out.push({ text: "Set the date", go: go("#p-date-btn") });
+  // A lookup that failed is said, not taken as "free": the build would
+  // be refused anyway, and saying why beats a quiet go-ahead.
+  if (draft.date && printTaken.key === takenKey() && printTaken.error) {
+    out.push({ text: `Could not check this title and date: ${printTaken.error}`,
+               go: go("#p-title") });
+  }
+  const run = takenRun();
+  if (run && run.graded) {
+    out.push({ text: "Graded under this title and date: change one", go: go("#p-title") });
+  }
   if (draft.who === "these" && !draft.only.length) {
     out.push({ text: "Tick at least one student", go: go("#p-head") });
   }
@@ -7871,7 +8048,7 @@ function renderResult() {
   if (printResult.kind === "pull") {
     const p = printResult.pull;
     const big = pel("b", "pbig");
-    big.append(icon("pull"), "Pulled");
+    big.append(icon("refresh"), "Pulled");
     top.append(big, pel("span", "pdetail",
       `${plural(p.total, "response", "responses")} on the form`),
       pel("span", "spacer"), dismiss);
@@ -7958,19 +8135,26 @@ function fitTally() {
 }
 
 function renderBuildButton() {
+  checkTaken();
   const list = blockers();
+  // Taken and not graded: the blocked outline, without a count, since
+  // nothing needs fixing -- Build asks first (DESIGN 36).
+  const replacing = list.length ? null : takenRun();
   const b = document.getElementById("p-build");
   b.textContent = "";
   b.append(icon("pdf"), "Build PDF");
-  b.classList.toggle("pblocked", list.length > 0);
-  document.getElementById("p-buildmore").classList.toggle("pblocked", list.length > 0);
+  b.classList.toggle("pblocked", list.length > 0 || !!replacing);
+  document.getElementById("p-buildmore").classList.toggle("pblocked",
+                                                          list.length > 0 || !!replacing);
   if (list.length) {
     const badge = pel("span", "pbadge", String(list.length));
     b.appendChild(badge);
   }
-  b.title = list.length ? list.map(x => x.text).join("\n") : "Saves, then builds";
+  const replaces = replacing
+    ? `Replaces the run of this title and date, built ${builtAt(replacing.built)}` : "";
+  b.title = list.length ? list.map(x => x.text).join("\n") : replaces || "Saves, then builds";
   document.getElementById("p-build-why").textContent =
-    list.length ? "Not yet: " + list.map(x => x.text).join("; ") : "";
+    list.length ? "Not yet: " + list.map(x => x.text).join("; ") : replaces;
 }
 
 function renderPrint() {
@@ -8004,25 +8188,60 @@ function showBlockers(list) {
 }
 
 async function buildPrint() {
+  // Asked again at the click, always: the answer must be about what is
+  // typed now and what the record says now -- the run may have been
+  // graded since the tab last asked, and the question below says "not
+  // graded".
+  await askTaken();
   const list = blockers();
   if (list.length) { showBlockers(list); return; }
+  const run = takenRun();
+  if (run) {
+    const yes = await ask({
+      title: `Replace ${run.title}, ${shortSpoken(run.date) || run.date}?`,
+      body: [`It was built ${builtAt(run.built)}: `
+             + `${plural(run.papers, "paper", "papers")} for `
+             + `${plural(run.students, "student", "students")}, not graded.`,
+             "Building replaces its PDFs and its record of who held which "
+             + "paper. If any of those papers was handed out, cancel and "
+             + "change the title or the date instead."],
+      yes: "Replace it",
+    });
+    if (!yes) return;
+  }
   const build = document.getElementById("p-build");
   const more = document.getElementById("p-buildmore");
   build.disabled = more.disabled = true;
-  printResult = { kind: "busy", text: "Building" };
-  renderResult();
+  showResult({ kind: "busy", text: "Building" });
   try {
     // One request: the server saves the draft, checked as any save is,
-    // then builds what it saved (DESIGN 23).
-    const out = await api("/api/print/build", { draft });
+    // then builds what it saved (DESIGN 23). `replace` only after the
+    // question above was answered (DESIGN 36).
+    const out = await api("/api/print/build", { draft, replace: !!run });
     printResult = { kind: "built", out };
-    await loadPrint();
+    await loadPrint();  // which asks again: the name is taken now
+    revealResult();
   } catch (err) {
-    printResult = { kind: "failed", title: "Not built", text: err.message };
-    renderResult();
+    showResult({ kind: "failed", title: "Not built", text: err.message });
   } finally {
     build.disabled = more.disabled = false;
   }
+}
+
+/* The card sits at the top of the table, which scrolls. Scrolled down,
+   a "Building" or "Not built" was above what could be seen, and a
+   refused build looked like nothing at all (DESIGN 36). Brought into
+   view when it changes -- never on an ordinary redraw, which would pull
+   the table up under somebody reading it. */
+function showResult(result) {
+  printResult = result;
+  renderResult();
+  revealResult();
+}
+
+function revealResult() {
+  const box = document.getElementById("p-result");
+  if (!box.hidden) box.scrollIntoView({ block: "nearest" });
 }
 
 /* Save as draft: the working draft saved, and a copy filed under its
@@ -8099,18 +8318,51 @@ async function openMenu() {
   openPrintMenu(document.getElementById("p-open"), items, false);
 }
 
-async function pullResponses() {
+/* One pull at a time, whoever asked: the button, or the tab opening
+   (DESIGN 33). A second ask while one runs gets the running one. */
+let pulling = null;
+/* The warnings the Pulled card last showed, this session. A pull on
+   opening shows the card only for warnings not already seen, so one
+   unknown address is not a card on every visit. */
+let pullWarningsShown = null;
+
+function pullWarnings(p) {
+  return JSON.stringify([p.unknownEmails, p.unrecognised]);
+}
+
+/* `auto`: started by opening the tab rather than by the button. Then it
+   is quiet unless it has something new to warn about; a failure says so
+   every time, because the dropdown may be stale. */
+function pullResponses(auto) {
+  if (pulling) return pulling;
   const b = document.getElementById("p-pull");
   b.disabled = true;
-  try {
-    const out = await api("/api/print/pull", { write: true });
-    printState = out.print;
-    printResult = { kind: "pull", pull: out.pull };
-    renderPrint();
-  } catch (err) {
-    printResult = { kind: "failed", title: "Not pulled", text: err.message };
-    renderResult();
-  } finally { b.disabled = false; }
+  b.classList.add("busy");
+  const loads = printLoads;
+  pulling = (async () => {
+    try {
+      const out = await api("/api/print/pull", { write: true });
+      // The tab loaded again while this ran -- a build, a save -- and
+      // this payload may be from before that. Load once more instead.
+      if (printLoads !== loads) await loadPrint();
+      else printState = out.print;
+      const warned = pullWarnings(out.pull);
+      const card = !auto || (out.pull.trouble && warned !== pullWarningsShown);
+      if (card) {
+        printResult = { kind: "pull", pull: out.pull };
+        pullWarningsShown = warned;
+      }
+      renderPrint();
+      if (card) revealResult();
+    } catch (err) {
+      showResult({ kind: "failed", title: "Not pulled", text: err.message });
+    } finally {
+      b.disabled = false;
+      b.classList.remove("busy");
+      pulling = null;
+    }
+  })();
+  return pulling;
 }
 
 function resetPrint() {
@@ -8188,7 +8440,12 @@ function renderNotices() {
   renderFormBar("print-conn-bar", printState.form);
 }
 
+/* How many times the tab has loaded, so a pull that finishes after a
+   later load knows its payload may be older. */
+let printLoads = 0;
+
 async function loadPrint() {
+  printLoads++;
   const before = printState ? printState.students : null;
   // Unsaved work survives a reload: `printDirty` compares the local draft
   // with the saved file, so replacing the file's copy and keeping the
@@ -8200,6 +8457,9 @@ async function loadPrint() {
   } catch (err) { toast(err.message, true); return; }
   printState = next;
   if (!keepDraft) draft = clone(printState.draft);
+  // Asked again on every load: a run can be built or graded elsewhere
+  // (Scans, another window) without the title here changing.
+  printTaken.key = null;
   rosterNews = before ? rosterChanges(before, printState.students) : null;
   renderNotices();
   renderPrint();
@@ -8207,7 +8467,9 @@ async function loadPrint() {
 
 function wirePrint() {
   const title = document.getElementById("p-title");
-  title.oninput = () => { draft.title = title.value; renderTally(); refreshPrintDirty(); };
+  title.oninput = () => {
+    draft.title = title.value; renderTally(); refreshPrintDirty(); checkTaken();
+  };
   title.onchange = () => renderPrint();
   const date = document.getElementById("p-date");
   date.onchange = () => { draft.date = date.value; renderPrint(); };
@@ -8225,8 +8487,8 @@ function wirePrint() {
   };
   selectArrow(document.getElementById("p-from"));
   const pull = document.getElementById("p-pull");
-  pull.appendChild(icon("pull"));
-  pull.onclick = pullResponses;
+  pull.appendChild(icon("refresh"));
+  pull.onclick = () => pullResponses(false);
 
   document.getElementById("p-ver-down").appendChild(icon("minus"));
   document.getElementById("p-ver-up").appendChild(icon("plus"));

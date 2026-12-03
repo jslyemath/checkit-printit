@@ -213,8 +213,8 @@
           <div class="pfromrow">
             <select id="p-from" class="psel" aria-label="Import choices from"></select>
             <button id="p-pull" type="button" class="ppull"
-                    aria-label="Pull new responses from the form"
-                    title="Pull new responses from the form"></button>
+                    aria-label="Refresh responses from the form"
+                    title="Refresh responses from the form"></button>
           </div>
           <div id="p-responses" class="presponses"></div>
           <div id="pg-noans" class="pdependent">
@@ -651,9 +651,11 @@
       </div>
       <div class="annot-body">
         <p class="hint-text" hidden>Name and code identify the course.
-          <b>Semester</b> and <b>instructor</b> print in the top right
-          corner of every page &mdash; leave them empty and that corner is
-          empty.</p>
+          <b>Semester</b> and <b>Instructor (print)</b> print in the top
+          right corner of every page &mdash; leave them empty and that
+          corner is empty. <b>Instructor (email)</b> signs the emails
+          students get with their papers; left empty, emails use the print
+          name.</p>
         <div class="fields">
           <label title="What this course is called.">Name
             <input id="course-name" type="text" spellcheck="false"></label>
@@ -662,9 +664,11 @@
           <label title="Prints in the top right corner of every page.">Semester
             <input id="course-semester" type="text" spellcheck="false"
                    placeholder="Fall 26"></label>
-          <label title="Prints in the top right corner of every page.">Instructor
+          <label title="Prints in the top right corner of every page.">Instructor (print)
             <input id="course-professor" type="text" spellcheck="false"
                    placeholder="Slye"></label>
+          <label title="Signs the emails students get with their papers.">Instructor (email)
+            <input id="course-email_name" type="text" spellcheck="false"></label>
         </div>
       </div>
     </section>
@@ -760,27 +764,47 @@
       </div>
     </section>
 
-    <!-- One template for every course (his choice, 2026-11-19), so this
-         card edits a file in the home rather than in the course, and
-         says so. Joins the tab's one save bar. -->
+    <!-- This course's own template (DESIGN 34); it was one for every
+         course, in the home, until Demo's edits turned up in MAT 106.
+         Joins the tab's one save bar. The fields as chips on the left,
+         and one pane on the right that is the template or the email it
+         makes (DESIGN 35). -->
     <section class="annot">
       <div class="annot-head">
         <h3>Emails to students</h3>
         <button class="hint" type="button" aria-expanded="false"
-                aria-label="The fields an email can use">?</button>
+                aria-label="About the email template">?</button>
       </div>
       <div class="annot-body">
         <div class="hint-text" hidden>
-          <p>What Prior assessments sends each student. Shared by all your
-            courses. Each field in double braces is filled in per
-            student:</p>
+          <p>What Prior assessments sends each student of this course.
+            Click a field on the left to put it where you are typing; it
+            is filled in per student:</p>
           <dl id="tpl-fields" class="fieldlist"></dl>
+          <p>A date can be written another way, by a word after a
+            colon:</p>
+          <dl id="tpl-formats" class="fieldlist"></dl>
+          <p>Preview shows the email as an invented student would get it
+            today, with this course&rsquo;s first two skills. Prior
+            assessments shows a real one.</p>
         </div>
-        <div class="fields mailfields">
-          <label>Subject
-            <input id="tpl-subject" type="text"></label>
-          <label>Body
-            <textarea id="tpl-body" rows="11"></textarea></label>
+        <p id="tpl-source" class="muted" hidden>From the template your
+          courses shared. Your first change here is saved for this course
+          alone.</p>
+        <div class="mailcard">
+          <div id="tpl-chips" class="mailchips" role="group"
+               aria-label="Fields"></div>
+          <div class="mailpane">
+            <div id="tpl-mode"></div>
+            <div id="tpl-edit" class="fields mailfields">
+              <label>Subject
+                <input id="tpl-subject" type="text" spellcheck="false"></label>
+              <label>Body
+                <textarea id="tpl-body" rows="11"
+                          spellcheck="false"></textarea></label>
+            </div>
+            <pre id="tpl-preview" class="mailpreview" hidden></pre>
+          </div>
         </div>
         <p id="tpl-error" class="warnline" hidden></p>
       </div>

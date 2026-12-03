@@ -5,6 +5,7 @@ quota and version it answers are the test's. The students are invented.
 """
 
 import base64
+import datetime
 import io
 import os
 import sqlite3
@@ -103,9 +104,11 @@ def _plan(c, **kw):
 
 class TestTheTemplate:
     def test_no_file_is_the_default_and_says_so(self, tmp_path):
-        t = mailing.load_template(str(tmp_path))
-        assert (t.subject, t.body, t.saved) == (
-            mailing.DEFAULT_SUBJECT, mailing.DEFAULT_BODY, False)
+        home = tmp_path / "home"
+        home.mkdir()
+        t = mailing.load_template(str(tmp_path), home=str(home))
+        assert (t.subject, t.body, t.saved, t.source) == (
+            mailing.DEFAULT_SUBJECT, mailing.DEFAULT_BODY, False, "default")
 
     def test_the_default_uses_only_real_fields(self):
         mailing.check(mailing.DEFAULT_SUBJECT)
@@ -164,6 +167,81 @@ class TestTheTemplate:
         for value in ['"', '""', '"""', 'end"', 'a\\"""b', "\r\n"]:
             text = "v = " + fileio.toml_string(value, multiline=True)
             assert tomllib.loads(text)["v"] == value, value
+
+
+class TestOnePerCourse:
+    """DESIGN 34: each course its own `email.toml`. The file every course
+    shared is a starting point, read and never written. The bug: a save
+    on Demo turned up in MAT 106."""
+
+    @pytest.fixture
+    def place(self, tmp_path):
+        home = tmp_path / "home"
+        one, two = home / "courses" / "One", home / "courses" / "Two"
+        for d in (one, two):
+            d.mkdir(parents=True)
+        return str(home), str(one), str(two)
+
+    def test_a_save_on_one_course_is_not_another_s(self, place):
+        home, one, two = place
+        mailing.save_template("One's {{assmt_title}}", "From one\n", one)
+        t = mailing.load_template(two, home=home)
+        assert (t.subject, t.body) == (mailing.DEFAULT_SUBJECT,
+                                       mailing.DEFAULT_BODY)
+        assert mailing.load_template(one, home=home).body == "From one\n"
+
+    def test_the_file_lands_in_the_course(self, place):
+        home, one, _ = place
+        path = mailing.save_template("S", "B\n", one)
+        assert path == os.path.join(one, mailing.TEMPLATE_FILE)
+        assert not os.path.exists(mailing.shared_template_path(home))
+
+    def test_a_course_without_one_starts_from_the_shared_file(self, place):
+        """His MAT 106 wording is in the shared file; nothing is lost."""
+        home, one, _ = place
+        with open(mailing.shared_template_path(home), "w",
+                  encoding="utf-8") as f:
+            f.write('subject = "Shared {{name}}"\nbody = "His words\\n"\n')
+        t = mailing.load_template(one, home=home)
+        assert (t.subject, t.body, t.source, t.saved) == (
+            "Shared {{name}}", "His words\n", "shared", False)
+
+    def test_saving_from_the_shared_file_leaves_it_alone(self, place):
+        home, one, two = place
+        shared = mailing.shared_template_path(home)
+        with open(shared, "w", encoding="utf-8") as f:
+            f.write('subject = "Shared"\nbody = "His words\\n"\n')
+        before = open(shared, "rb").read()
+        mailing.save_template("Mine", "One's own\n", one)
+        assert open(shared, "rb").read() == before
+        assert mailing.load_template(one, home=home).source == "course"
+        assert mailing.load_template(two, home=home).body == "His words\n"
+
+    def test_the_course_s_own_file_wins(self, place):
+        home, one, _ = place
+        with open(mailing.shared_template_path(home), "w",
+                  encoding="utf-8") as f:
+            f.write('subject = "Shared"\nbody = "Shared\\n"\n')
+        mailing.save_template("Own", "Own\n", one)
+        t = mailing.load_template(one, home=home)
+        assert (t.subject, t.source) == ("Own", "course")
+
+    def test_the_settings_routes_are_the_open_course_s(self, place,
+                                                         monkeypatch):
+        """Through the handlers Settings calls, with two real courses."""
+        from checkit_printit import course as course_mod
+        from checkit_printit import gui as gui_mod
+        home, _, _ = place
+        monkeypatch.setenv("CHECKIT_PRINTIT_HOME", home)
+        for name in ("Demo", "Course"):
+            course_mod.init(name, bank="", adopt=None)
+        demo, real = gui_mod.Course("Demo"), gui_mod.Course("Course")
+        gui_mod.api_email_template_save(
+            demo, {"subject": "Demo {{name}}", "body": "Demo only\n"})
+        assert gui_mod.api_email_template(real, {})["body"] == \
+            mailing.DEFAULT_BODY
+        out = gui_mod.api_email_template(demo, {})
+        assert (out["body"], out["source"]) == ("Demo only\n", "course")
 
 
 # --------------------------------------------------------- the words --
@@ -278,16 +356,180 @@ class TestThePlan:
 class TestOneEmail:
     def test_the_fields_are_filled(self, course):
         quill = _plan(course, queried="send")["901"]
-        t = mailing.Template("{{assessment}} for {{first}}",
-                             "{{name}} {{date}}\n{{results}}\n{{instructor}}")
+        t = mailing.Template("{{assmt_title}} for {{first}}",
+                             "{{name}} {{assmt_date}}\n{{results}}\n{{instructor}}")
         subject, body = mailing.compose(
             quill, t, {"title": "Quiz 3", "date": "2026-11-14"}, "Slye")
         assert subject == "Quiz 3 for Quill"
         assert body == ("Quill Abacus Saturday, 11/14\n"
                         "AD Adding: Pass\nSU Subtracting: ?\nSlye")
 
+    def test_a_date_in_each_format(self, course):
+        """DESIGN 35, his list "plus :day"."""
+        quill = _plan(course, queried="send")["901"]
+        t = mailing.Template(
+            "{{assmt_date:day}}",
+            "{{assmt_date}}|{{assmt_date:short}}|{{assmt_date:long}}|"
+            "{{ assmt_date : full }}|{{{assmt_date:day}}}")
+        subject, body = mailing.compose(
+            quill, t, {"title": "Q", "date": "2026-12-02"}, "")
+        assert subject == "Wednesday"
+        assert body == ("Wednesday, 12/2|12/2|Wednesday, December 2|"
+                        "Wednesday, December 2, 2026|Wednesday")
+
     def test_the_default_greeting_is_the_name_they_go_by(self):
         assert mailing.DEFAULT_BODY.startswith("Hi {{pref_first}},")
+
+
+class TestTheRenameAndTheFormats:
+    """DESIGN 35: `assessment` and `date` became `assmt_title` and
+    `assmt_date`; a date takes a named format."""
+
+    @pytest.mark.parametrize("bad, said", [
+        ("{{assessment}}", "{{assessment}} is now {{assmt_title}}"),
+        ("{{date}}", "{{date}} is now {{assmt_date}}"),
+        ("{{assmt_date:lnog}}", ":short, :long, :full, :day"),
+        ("{{assmt_date:}}", ":short, :long, :full, :day"),
+        ("{{first:long}}", "only a date takes a format"),
+    ])
+    def test_refused_with_what_to_write(self, bad, said):
+        with pytest.raises(mailing.MailError) as caught:
+            mailing.check(bad)
+        assert said in str(caught.value)
+
+    def test_a_template_saved_before_reads_the_new_way(self, tmp_path):
+        """His saved wording uses the old tags; it must keep working."""
+        home = tmp_path / "home"
+        home.mkdir()
+        with open(mailing.template_path(str(tmp_path)), "w",
+                  encoding="utf-8") as f:
+            f.write('subject = "{{assessment}} {{ date }}: results"\n'
+                    'body = "On {{{assessment}}}, {{date}}.\\n"\n')
+        t = mailing.load_template(str(tmp_path), home=str(home))
+        assert t.subject == "{{assmt_title}} {{ assmt_date }}: results"
+        assert t.body == "On {{{assmt_title}}}, {{assmt_date}}.\n"
+        mailing.check(t.subject)
+        mailing.check(t.body)
+
+    def test_the_file_is_not_rewritten_by_reading(self, tmp_path):
+        home = tmp_path / "home"
+        home.mkdir()
+        path = mailing.template_path(str(tmp_path))
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('subject = "{{assessment}}"\nbody = "x\\n"\n')
+        before = open(path, "rb").read()
+        mailing.load_template(str(tmp_path), home=str(home))
+        assert open(path, "rb").read() == before
+
+    def test_a_new_name_containing_an_old_one_is_untouched(self):
+        assert mailing.renamed("{{assmt_date:long}} {{first}}") == \
+            "{{assmt_date:long}} {{first}}"
+
+
+class TestThePreview:
+    """DESIGN 35: Alex Rivera, today, "Example Assessment", the bank's
+    first two skills, a bracketed note for whatever is not set up."""
+
+    T = mailing.Template("{{assmt_title}}, {{assmt_date:short}}",
+                         "Hi {{pref_first}} {{last}} ({{name}})\n"
+                         "{{results}}\n{{instructor}}")
+    DAY = datetime.date(2026, 12, 2)
+    SKILLS = [("W1", "Solving"), ("W2", "Rearranging"), ("W3", "Third")]
+    MINE = mailing.Words(passed="✅", failed="Not Yet",
+                         source="gradebook")
+
+    def test_everything_set_up(self):
+        subject, body = mailing.preview(self.T, self.SKILLS, self.MINE,
+                                        "Jo", self.DAY)
+        assert subject == "Example Assessment, 12/2"
+        assert body == ("Hi Alex Rivera (Alex Rivera)\n"
+                        "W1 Solving: ✅\nW2 Rearranging: Not Yet\nJo")
+
+    def test_printit_s_words_say_they_are_printit_s(self):
+        _, body = mailing.preview(self.T, self.SKILLS, mailing.DEFAULT_WORDS,
+                                  "Jo", self.DAY)
+        assert "W1 Solving: Pass [printit's word; set yours on Progress]" \
+            in body
+        assert "W2 Rearranging: Not yet [printit's word" in body
+
+    def test_a_matching_without_its_words(self):
+        _, body = mailing.preview(self.T, self.SKILLS, None, "Jo", self.DAY)
+        assert "W1 Solving: [no pass word: Progress]" in body
+        assert "W2 Rearranging: [no not-pass word: Progress]" in body
+
+    def test_no_bank(self):
+        _, body = mailing.preview(self.T, None, self.MINE, "Jo", self.DAY)
+        assert "\n[this course has no bank]\n" in body
+
+    def test_no_instructor_name(self):
+        _, body = mailing.preview(self.T, self.SKILLS, self.MINE, "",
+                                  self.DAY)
+        assert body.endswith("[no instructor name: This course, above]")
+
+    def test_a_bad_template_refuses_as_a_send_would(self):
+        with pytest.raises(mailing.MailError):
+            mailing.preview(mailing.Template("{{date}}", ""), self.SKILLS,
+                            self.MINE, "Jo", self.DAY)
+
+
+class TestThePreviewRoute:
+    """`/api/email/preview` and the template route's formats, through the
+    handlers the card calls, on a course with a bank and one without."""
+
+    @pytest.fixture
+    def courses(self, tmp_path, monkeypatch, bank_dir):
+        from checkit_printit import course as course_mod
+        from checkit_printit import gui as gui_mod
+        monkeypatch.setenv("CHECKIT_PRINTIT_HOME", str(tmp_path / "home"))
+        course_mod.init("Banked", bank=str(bank_dir), adopt=None)
+        course_mod.init("Bare", bank="", adopt=None)
+        course_mod.save_identity("Banked", {"professor": "Quillfeather",
+                                            "email_name": "Orla"})
+        return gui_mod, gui_mod.Course("Banked"), gui_mod.Course("Bare")
+
+    CARD = {"subject": "{{assmt_title}} {{assmt_date:day}}",
+            "body": "{{name}}\n{{results}}\n{{instructor}}"}
+
+    def test_a_course_with_a_bank(self, courses, bank_dir):
+        from checkit_printit.bank import Bank
+        gui_mod, banked, _ = courses
+        out = gui_mod.api_email_preview(banked, dict(self.CARD))
+        assert out["error"] == ""
+        assert out["subject"] == ("Example Assessment "
+                                  + mailing.date_as(datetime.date.today(),
+                                                    "day"))
+        first, second = Bank(str(bank_dir)).slugs()[:2]
+        name, one, two, instructor = out["body"].split("\n")
+        assert name == "Alex Rivera"
+        assert one.startswith(first + " ")
+        assert one.endswith(": Pass [printit's word; set yours on Progress]")
+        assert two.startswith(second + " ")
+        assert ": Not yet [printit's word" in two
+        assert instructor == "Orla"
+
+    def test_a_course_without_a_bank_or_a_name(self, courses):
+        gui_mod, _, bare = courses
+        out = gui_mod.api_email_preview(bare, dict(self.CARD))
+        assert out["body"] == ("Alex Rivera\n[this course has no bank]\n"
+                               "[no instructor name: This course, above]")
+
+    def test_a_template_that_cannot_be_filled_says_why(self, courses):
+        gui_mod, banked, _ = courses
+        out = gui_mod.api_email_preview(banked, {"subject": "{{date}}",
+                                                 "body": ""})
+        assert (out["subject"], out["body"]) == ("", "")
+        assert "{{assmt_date}}" in out["error"]
+
+    def test_the_template_route_gives_each_format_as_today_prints(
+            self, courses):
+        gui_mod, banked, _ = courses
+        out = gui_mod.api_email_template(banked, {})
+        today = datetime.date.today()
+        assert out["dated"] == ["assmt_date"]
+        assert out["formats"] == {f: mailing.date_as(today, f)
+                                  for f in mailing.DATE_FORMATS}
+        assert "assmt_title" in out["fields"]
+        assert "assessment" not in out["fields"]
 
 
 class TestTheNameFields:

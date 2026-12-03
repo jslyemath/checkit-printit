@@ -111,6 +111,7 @@ name      = "{name}"
 code      = "{code}"
 semester  = ""
 professor = ""
+email_name = ""
 
 [bank]
 path = "{bank}"
@@ -211,19 +212,35 @@ def bank_for(name, root=None):
         return None
 
 
-#: The scalars at the top of `course.toml`, in the order written.
-IDENTITY = ("name", "code", "semester", "professor")
+#: The scalars at the top of `course.toml`, in the order written. The
+#: Settings tab's `IDENTITY_FIELDS` is a second copy, held to this one
+#: by `test_course_identity.py`.
+IDENTITY = ("name", "code", "semester", "professor", "email_name")
 
 
 def identity(name, root=None):
-    """The four header scalars, each defaulting to "".
+    """The scalars at the top of `course.toml`, each defaulting to "".
 
     `semester` and `professor` print in the top right corner of every
     paper, via `\\date` and `\\author`, and the template creates them
-    empty.
+    empty. `email_name` is the instructor in emails (DESIGN 33); see
+    `email_name`.
     """
     raw = config(name, root)
     return {k: str(raw.get(k, "") or "") for k in IDENTITY}
+
+
+def email_name(name, root=None):
+    """The instructor's name as emails sign it: `email_name`, else
+    `professor`.
+
+    Two keys because one name did two jobs -- a surname in the printed
+    corner, a first name at the foot of a letter (DESIGN 33). The
+    fallback is the behaviour before `email_name` existed, so a course
+    file written before it still signs its emails as it did.
+    """
+    ident = identity(name, root)
+    return ident["email_name"].strip() or ident["professor"].strip()
 
 
 def save_identity(name, fields, root=None):
@@ -271,11 +288,20 @@ def save_identity(name, fields, root=None):
 
     missing = [k for k in IDENTITY if k in wanted and k not in seen]
     if missing:
-        # Nothing to rewrite, so insert above `[bank]` -- where the
-        # template puts them -- rather than at the end, underneath it,
-        # where they would belong to that table instead.
-        at = next((i for i, l in enumerate(out) if l.startswith("[bank]")),
-                  len(out))
+        # Nothing to rewrite, so insert after the last of these keys the
+        # file has -- `email_name` beside `professor` in a file from
+        # before it (DESIGN 33). With none, above `[bank]`, where the
+        # template puts them; never at the end, underneath a table, where
+        # they would belong to it. Directly above `[bank]` was the only
+        # rule once, and put the key under the comment that heads the
+        # table.
+        own = [i for i, l in enumerate(out)
+               if "=" in l and not l.startswith((" ", "\t"))
+               and l.split("=", 1)[0].strip() in IDENTITY
+               and not any(o.startswith("[") for o in out[:i])]
+        at = own[-1] + 1 if own else next(
+            (i for i, l in enumerate(out) if l.startswith("[bank]")),
+            len(out))
         for k in reversed(missing):
             out.insert(at, f'{k:<9} = "{_escape(wanted[k])}"')
 

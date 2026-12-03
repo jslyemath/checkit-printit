@@ -5,7 +5,7 @@ course's form script, through that script's `mail` operation -- the
 only Google identity printit has. Four parts, in the order a send uses
 them:
 
-    template = load_template()                  # shared by every course
+    template = load_template(course_folder)     # this course's (DESIGN 34)
     letters = plan(record, run_id, roster, ...) # who gets what, and why not
     subject, body = compose(letter, template, ...)
     report = send(...)                          # one request per student
@@ -37,30 +37,45 @@ class MailError(Exception):
 
 # ----------------------------------------------------------- template --
 
-#: In the home, beside `name-guard.toml`, not in a course: one template
-#: for every course, his choice (2026-11-19). It holds no student data.
+#: In each course's folder (DESIGN 34). It was one file in the home for
+#: every course, his choice of 2026-11-19, until Demo's edits turned up
+#: in MAT 106; that file is now only a starting point. It holds no
+#: student data.
 TEMPLATE_FILE = "email.toml"
 
-#: What a template may use. Listed behind the `?` on Settings, and
-#: never inside the default template itself: a template that documents
-#: its own syntax has the documentation parsed as syntax.
+#: What a template may use, in the order Settings shows them as chips
+#: (DESIGN 35). Never described inside the default template itself: a
+#: template that documents its own syntax has the documentation parsed
+#: as syntax.
 FIELDS = {
     "first": "the student's first name, as the registrar has it",
     "last": "the student's last name, as the registrar has it",
     "pref_first": "the first name they go by, else the registrar's",
     "pref_last": "the last name they go by, else the registrar's",
     "name": "the name printed on their paper, first name first",
-    "assessment": "the assessment's title",
-    "date": "the day it was sat, as in Friday, 11/14",
+    "assmt_title": "the assessment's title",
+    "assmt_date": "the day it was sat",
     "results": "one line per skill: the skill, then the mark",
-    "instructor": "the instructor, from this course's Settings",
+    "instructor": "your name for emails, from this course's Settings",
 }
 
-DEFAULT_SUBJECT = "{{assessment}}: your results"
+#: Fields that hold a day, and so take a format after a colon:
+#: `{{assmt_date:long}}` (DESIGN 35).
+DATED = ("assmt_date",)
+
+#: The formats a day can take, by name; "" is the field alone. A closed
+#: list, so a mistyped one is refused rather than printing a wrong date.
+DATE_FORMATS = ("", "short", "long", "full", "day")
+
+#: Tags renamed by DESIGN 35. A template saved before reads with them
+#: turned into the new names; typed now, they are refused naming these.
+RENAMED = {"assessment": "assmt_title", "date": "assmt_date"}
+
+DEFAULT_SUBJECT = "{{assmt_title}}: your results"
 
 DEFAULT_BODY = """Hi {{pref_first}},
 
-Here is how you did on {{assessment}} ({{date}}):
+Here is how you did on {{assmt_title}} ({{assmt_date}}):
 
 {{results}}
 
@@ -70,10 +85,9 @@ Your marked pages are attached.
 """
 
 _HEADER = """\
-# The email printit sends each student with their marked pages.
-#
-# Shared by every course. Edit it on any course's Settings tab, or here;
-# the fields it can use are listed behind the ? on that card.
+# The email printit sends each student of this course with their
+# marked pages. This course's own (DESIGN 34): edit it on this course's
+# Settings tab, or here; the fields it can use are listed on that card.
 """
 
 
@@ -81,31 +95,53 @@ _HEADER = """\
 class Template:
     subject: str
     body: str
-    #: False when no file exists and these are printit's defaults.
-    saved: bool = False
+    #: Where it came from: "course" (this course's own file), "shared"
+    #: (the file every course shared before DESIGN 34, as a starting
+    #: point) or "default" (printit's own, no file at all).
+    source: str = "default"
+
+    @property
+    def saved(self):
+        """True when this course has its own file."""
+        return self.source == "course"
 
 
-def template_path(root=None):
-    return os.path.join(root or record_mod.home_root(), TEMPLATE_FILE)
+def template_path(course_folder):
+    """This course's template (DESIGN 34)."""
+    return os.path.join(course_folder, TEMPLATE_FILE)
 
 
-def load_template(root=None):
-    """The template, or printit's default when there is no file yet.
+def shared_template_path(home=None):
+    """The template every course shared before DESIGN 34, in the home.
+    Read as a course's starting point; never written."""
+    return os.path.join(home or record_mod.home_root(), TEMPLATE_FILE)
 
-    A file missing one of the two keys uses the default for that key --
-    absence is the old behaviour, and before this file existed the
-    default was all there was.
+
+def load_template(course_folder, home=None):
+    """This course's template; else the old shared one; else printit's
+    default.
+
+    The shared file is a starting point so that a course which had
+    wording there keeps it until its first save, and nothing of his is
+    moved (DESIGN 34). A file missing one of the two keys uses the
+    default for that key -- absence is the old behaviour, and before
+    any file existed the default was all there was.
     """
-    path = template_path(root)
-    if not os.path.isfile(path):
-        return Template(DEFAULT_SUBJECT, DEFAULT_BODY, saved=False)
-    try:
-        with open(path, "rb") as f:
-            raw = tomllib.load(f)
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise MailError(f"{path} could not be read: {exc}") from None
-    return Template(str(raw.get("subject", DEFAULT_SUBJECT)),
-                    str(raw.get("body", DEFAULT_BODY)), saved=True)
+    for path, source in ((template_path(course_folder), "course"),
+                         (shared_template_path(home), "shared")):
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "rb") as f:
+                raw = tomllib.load(f)
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            raise MailError(f"{path} could not be read: {exc}") from None
+        # Read with DESIGN 35's renamed tags written the new way; the
+        # file itself changes only at the next save.
+        return Template(renamed(str(raw.get("subject", DEFAULT_SUBJECT))),
+                        renamed(str(raw.get("body", DEFAULT_BODY))),
+                        source=source)
+    return Template(DEFAULT_SUBJECT, DEFAULT_BODY, source="default")
 
 
 def check(text):
@@ -150,18 +186,73 @@ def render(text, values):
             raise MailError(
                 f"the template uses {tag.group(0)}; an email template "
                 f"takes fields only, like {{{{first}}}}.")
+        name, colon, fmt = (part.strip() for part in name.partition(":"))
+        if name in RENAMED:
+            raise MailError(
+                f"{{{{{name}}}}} is now {{{{{RENAMED[name]}}}}}.")
         if name not in FIELDS:
             raise MailError(
                 f"the template uses {{{{{name}}}}}, which is not a field. "
                 f"The fields are: {', '.join(FIELDS)}.")
-        out.append(str(values.get(name, "")))
+        if colon and name not in DATED:
+            raise MailError(
+                f"{tag.group(0)}: only a date takes a format after a "
+                f"colon, and {{{{{name}}}}} is not one.")
+        if colon and (not fmt or fmt not in DATE_FORMATS):
+            raise MailError(
+                f"{tag.group(0)}: a date's formats are "
+                f"{', '.join(':' + f for f in DATE_FORMATS if f)}.")
+        value = values.get(name, "")
+        out.append(date_as(value, fmt) if name in DATED else str(value))
         at = tag.end()
     out.append(literal(text[at:]))
     return "".join(out)
 
 
-def save_template(subject, body, root=None):
-    """Write the template, keeping everything else in the file.
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July",
+           "August", "September", "October", "November", "December")
+
+
+def date_as(value, fmt=""):
+    """A day in one of `DATE_FORMATS` (DESIGN 35). For Wednesday 2
+    December 2026: "" Wednesday, 12/2 (the form's phrasing,
+    `availability.spoken_date`), short 12/2, long Wednesday, December 2,
+    full Wednesday, December 2, 2026, day Wednesday. Empty in, empty out.
+    """
+    try:
+        day = availability_mod.as_date(value)
+    except availability_mod.AvailabilityError as exc:
+        raise MailError(f"the assessment's date: {exc}") from None
+    if day is None:
+        return ""
+    weekday = availability_mod.DAYS[day.weekday()]
+    month = _MONTHS[day.month - 1]
+    return {"": availability_mod.spoken_date(day),
+            "short": f"{day.month}/{day.day}",
+            "long": f"{weekday}, {month} {day.day}",
+            "full": f"{weekday}, {month} {day.day}, {day.year}",
+            "day": weekday}[fmt]
+
+
+def renamed(text):
+    """`text` with each tag DESIGN 35 renamed written the new way --
+    `{{assessment}}` as `{{assmt_title}}`, `{{date}}` as `{{assmt_date}}`
+    -- braces and anything after a colon kept. For templates saved
+    before the rename, which read this way until they are next saved."""
+    def swap(tag):
+        inner = tag.group(2)
+        name = inner.strip().partition(":")[0].strip()
+        if name not in RENAMED:
+            return tag.group(0)
+        return (tag.group(0)[:tag.start(2) - tag.start(0)]
+                + inner.replace(name, RENAMED[name], 1)
+                + tag.group(0)[tag.end(2) - tag.start(0):])
+    return _TAG.sub(swap, text)
+
+
+def save_template(subject, body, course_folder):
+    """Write this course's template, keeping everything else in its file.
+    Never the shared one in the home (DESIGN 34).
 
     Edited by line, like every file a person writes (rule 6): the two
     values are replaced where they stand and any comment he added stays.
@@ -173,7 +264,7 @@ def save_template(subject, body, root=None):
     if "\n" in subject.strip():
         raise MailError("the subject is one line.")
     subject = subject.strip()
-    path = template_path(root)
+    path = template_path(course_folder)
     if os.path.isfile(path):
         with open(path, encoding="utf-8", newline="") as f:
             text = f.read()
@@ -455,11 +546,16 @@ def _page_warning(reported, pages, index):
 # ---------------------------------------------------------- one email --
 
 def results_text(skills):
-    """`{{results}}`: one line per skill, the skill and then the mark."""
+    """`{{results}}`: one line per skill, the skill and then the mark.
+
+    A line with no word is printed as it stands: the preview's notes
+    ("[this course has no bank]"). A send never has one -- `words_for`
+    refuses a matching without both words.
+    """
     lines = []
     for s in skills:
         named = s.slug if s.title in ("", s.slug) else f"{s.slug} {s.title}"
-        lines.append(f"{named}: {s.word}")
+        lines.append(f"{named}: {s.word}" if s.word else named)
     return "\n".join(lines)
 
 
@@ -468,9 +564,8 @@ def compose(letter, template, run, instructor=""):
     values = {
         **letter.names,
         "name": letter.name,
-        "assessment": run.get("title", ""),
-        "date": availability_mod.spoken_date(run.get("date", ""))
-        or str(run.get("date", "")),
+        "assmt_title": run.get("title", ""),
+        "assmt_date": run.get("date", ""),     # formatted by `render`
         "results": results_text(letter.skills),
         "instructor": instructor,
     }
@@ -478,6 +573,64 @@ def compose(letter, template, run, instructor=""):
     if "\n" in subject:
         raise MailError("the subject came out on more than one line.")
     return subject, render(template.body, values)
+
+
+#: Who and what every Settings preview is written for (DESIGN 35): the
+#: same invented student and title every time, so the preview shows the
+#: template and not somebody's results. A real send is previewed on
+#: Prior assessments.
+PREVIEW_STUDENT = {"first": "Alex", "last": "Rivera",
+                   "pref_first": "Alex", "pref_last": "Rivera"}
+PREVIEW_TITLE = "Example Assessment"
+
+
+def preview(template, skills, words, instructor, today):
+    """`(subject, body)`: `template` as Alex Rivera would get it, today,
+    through `compose` -- the code a send uses.
+
+    `skills` is `[(slug, title)]`, the bank's first two (None: no
+    bank); the first is marked passed and the second not. `words` is
+    the course's `Words`, or None when its matching cannot give them.
+    What is not set up shows as a bracketed note saying where to set
+    it, rather than as a word the send would not use.
+    """
+    def word(passed):
+        if words is None:
+            return f"[no {'pass' if passed else 'not-pass'} word: Progress]"
+        chosen = words.passed if passed else words.failed
+        if words.source != "gradebook":
+            return f"{chosen} [printit's word; set yours on Progress]"
+        return chosen
+
+    if skills is None:
+        lines = [_Line("[this course has no bank]", "", "")]
+    elif not skills:
+        lines = [_Line("[the bank has no skills]", "", "")]
+    else:
+        lines = [_Line(slug, title, word(n == 0))
+                 for n, (slug, title) in enumerate(skills[:2])]
+    letter = _PreviewLetter(
+        names=dict(PREVIEW_STUDENT),
+        name=f"{PREVIEW_STUDENT['pref_first']} {PREVIEW_STUDENT['pref_last']}",
+        skills=lines)
+    return compose(letter, template,
+                   {"title": PREVIEW_TITLE, "date": today},
+                   instructor or "[no instructor name: This course, above]")
+
+
+@dataclasses.dataclass(frozen=True)
+class _Line:
+    """One `{{results}}` line of a preview: what `results_text` reads."""
+    slug: str
+    title: str
+    word: str
+
+
+@dataclasses.dataclass(frozen=True)
+class _PreviewLetter:
+    names: dict
+    name: str
+    skills: list
 
 
 def attachment_name(run):

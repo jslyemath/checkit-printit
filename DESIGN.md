@@ -4820,7 +4820,8 @@ until no query is left.
 * **Mustache**, the syntax his bank templates already use (pystache is
   installed), so there is no fourth templating system. The fields:
   `{{first}}`, `{{name}}`, `{{assessment}}`, `{{date}}`, `{{results}}`
-  (the lines above, already formatted), `{{instructor}}`.
+  (the lines above, already formatted), `{{instructor}}`. (The two
+  in the middle are `assmt_title` and `assmt_date` since 35.)
 * **An unknown field refuses the send**, naming the field -- a typo
   must not quietly send forty emails with a hole in them. The list of
   fields lives behind the card's `?`, never inside the default
@@ -6666,3 +6667,348 @@ the Google section and the terminal all show; the account is
 spinner, `.pspin`); the card opens Google only on Continue to Google and
 watches ten minutes, then says so with Check again. A course's existing
 script has the page after one Update the script.
+
+## 33. Pulled on opening; a name for papers and one for emails (agreed 2026-12-02)
+
+**His words:** "Auto-pull when the Print job tab opens. Change that
+symbol to a refresh style symbol, so it looks like it is meant to
+refresh the list." And: his last name in the printed corner, his first
+name in emails; "for other users, they might want some combination of
+first and last in each" -- a field for each, on Settings.
+
+### 33.1 What is wrong
+
+- **Import choices lists only what was pulled.** On 2026-12-02 the form
+  held 25 answers for that day and the dropdown did not offer it,
+  because nothing had been pulled since the tab was rebuilt (DESIGN 23).
+  The button that pulls is a bare download arrow, read as something
+  else.
+- **One name does two jobs.** `professor` in `course.toml` prints in
+  the corner (`\author`) and is the email's `{{instructor}}`.
+
+### 33.2 The decisions
+
+1. **Opening Print job pulls**, every time, when the course has a form
+   -- as the tab already reloads every time (DESIGN 23). The tab draws
+   from what is stored first and pulls after, so nothing waits on
+   Google. It is the same pull as the button: never `force`, so a form
+   that comes back empty over stored answers is refused as before.
+2. **What it says.** Quiet when all is well: the dropdown changes and
+   nothing else. The Pulled card appears when the pull has something to
+   warn about (an email nobody on the roster has, a choice that is not a
+   skill) and the warnings are not the ones already shown this session,
+   so one unknown address is not a card on every visit. A pull that
+   fails says so on the card every time: the dropdown may be stale, and
+   that is the thing to know.
+3. **The button is a refresh**: two arrows chasing round, distinct from
+   Empty's one arrow (`reset`) on the same tab. It turns while a pull
+   runs, whichever started it (under reduced motion it stays still and
+   the button's disabled look is the sign). Label: "Refresh responses from the form". The Pulled card
+   uses the same glyph; the download arrow (`pull`) goes.
+4. **Two names.** `professor` stays what prints, so every course file
+   already written means what it meant. A new key, `email_name`, is
+   `{{instructor}}` in emails. Empty, emails use `professor` -- the
+   behaviour before the key existed -- and the field's placeholder
+   shows that name, so the fallback is on screen.
+5. **Settings, This course:** "Instructor (print)" and "Instructor
+   (email)", in place of "Instructor". The ? says which goes where. The
+   email card's list of fields says `instructor` is the email name.
+
+### 33.3 Not changed
+
+The pull itself, the record, `force`, and the Form tab's own pull. A
+run's printed corner is the job's `publication.toml`, written at build
+from `professor`, as before.
+
+### 33.4 Order of work
+
+1. This section.
+2. `course.IDENTITY` gains `email_name`; `course.email_name` is the one
+   rule for the fallback, used by the email path.
+3. Settings: the two fields; the JS list of fields held to `IDENTITY`
+   by a test.
+4. The glyph, the button's spin, the pull on opening.
+5. Tests watched failing; Demo in the browser pane (Demo has no form:
+   the pull on opening is driven from a stated state); notes, map,
+   roadmap.
+
+### 33.5 As built (2026-12-02)
+
+As 33.2. `course.IDENTITY` ends in `email_name`, which the template
+writes empty; `course.email_name` is the fallback rule, and
+`_email_inputs` its one caller. `save_identity` now inserts a missing
+key after the last identity line rather than directly above `[bank]`,
+where on Demo it landed under the comment heading that table. On the
+page: `IDENTITY_FIELDS` (held to `IDENTITY` by
+`test_course_identity.py`), `showEmailFallback`; `pullResponses(auto)`,
+one at a time (`pulling`), quiet on opening unless its warnings are new
+(`pullWarningsShown`), and loading again when the tab loaded while it
+ran (`printLoads`); the `refresh` glyph, turning with `.busy`.
+
+## 34. One email template per course (agreed 2026-12-02)
+
+**His words:** the template "is bleeding across both the 106 course and
+the demo course". It was shared on purpose (DESIGN 21, his answer of
+2026-11-19), and only the card's `?` said so; it surprised him "because
+I wasn't thinking of demo as one of my courses. But either way, I guess
+let's do it per course."
+
+### 34.1 The decisions
+
+1. **Each course keeps its own `email.toml`, in its folder**, beside
+   `course.toml`. Settings edits that course's, and a send reads that
+   course's. No course's save reaches another.
+2. **A course without one starts from the old shared file**,
+   `~/CheckItPrintIt/email.toml`, if it is there, else printit's
+   default. That file is read and never written again, so his MAT 106
+   wording is not lost and nothing is moved for him. The first Save on
+   a course writes the course's own copy. The card says so in one line
+   while a course is still on the shared one: "From the template your
+   courses shared. Your first change here is saved for this course
+   alone." (Save appears only once something is edited, so the line
+   cannot point at it.)
+3. **The card's `?`** says the template is this course's. The `{{...}}`
+   field list stays behind it until the field table (to be agreed from
+   a mockup) replaces it.
+
+### 34.2 Not changed
+
+The fields, the checks a template must pass, Send's edit-for-this-send,
+and what a send records. Removing the shared file once no course reads
+it is on the roadmap (tidy the home folder).
+
+### 34.3 Order of work
+
+1. This section.
+2. `mailing.load_template` / `save_template` / `template_path` take the
+   course folder; `Template.source` says which file it came from.
+3. The two template routes and `_email_inputs` pass the course; the card
+   shows the one line.
+4. Tests watched failing, including a save on one course read from
+   another; Demo in the browser pane; notes, map, roadmap.
+
+### 34.4 As built (2026-12-02)
+
+As 34.1. `mailing.template_path(course_folder)` is the course's file;
+`shared_template_path(home)` the old one, read by `load_template` as
+the fallback and written by nothing; `Template.source` is "course",
+"shared" or "default", and `saved` means "course". The routes pass
+`course.path`; the card's line is `#tpl-source`. On 2026-12-02 no
+course had its own file yet, so MAT 106 and Demo both start from the
+shared wording, last written that morning.
+
+## 35. The email card: fields as chips, a preview, date formats (agreed 2026-12-02)
+
+**His words**, on the two mockups (`tools/mockups/fieldpreview.js`):
+"Neither option, though closer to B. Clickable chips on the left.
+Editable subject and body on the right, but in a pane that you can swap
+to a preview subject and body instead of the editable areas." The
+preview is not a real run: "populate with Alex Rivera every time, along
+with the current date, and just 'Example Assessment.' The results can
+just be the first two skills in the bank, along with the currently set
+up pass and fail naming scheme. If any of those haven't been set up
+yet, you can have a placeholder." Prior assessments already previews a
+real send. And: `assessment` and `date` become `assmt_title` and
+`assmt_date`; dates take modifiers -- the four proposed "plus :day".
+
+### 35.1 The decisions
+
+1. **Left, the fields as chips**, one per field, in `FIELDS` order. A
+   click puts the field at the cursor of Subject or Body, whichever was
+   last in use (Body at first). Hovering shows what it is; `assmt_date`
+   lists its formats. One function, `fieldChips`, so the send panel can
+   take it later.
+2. **Right, one pane: Edit or Preview**, a `makeTrack`. Edit is the
+   subject and body. Preview is the same space filled in by the server
+   (`/api/email/preview`), through `mailing.render` -- the code a send
+   uses -- in the send panel's look (`pre.mailpreview`). Saving, the
+   bar and Discard are unchanged; Preview shows unsaved text.
+3. **The preview's student and run**, always: Alex Rivera (`first`,
+   `pref_first` Alex; `last`, `pref_last` Rivera; `name` Alex Rivera),
+   `assmt_title` "Example Assessment", `assmt_date` today, `results` the
+   bank's first two skills, the first marked with the pass word and the
+   second with the not-pass word, `instructor` from This course.
+   **Placeholders**, in brackets, where something is not set up:
+   - no gradebook matching: the word printit would send, then
+     `[printit's word; set yours on Progress]`;
+   - a matching without both words: `[no pass word: Progress]` (a send
+     refuses then, so the preview must not look sendable);
+   - no bank: `[this course has no bank]` as the results;
+   - no instructor name: `[no instructor name: This course, above]`.
+4. **`assmt_title` and `assmt_date`** replace `assessment` and `date`.
+   A template saved before reads with the old tags turned into the new
+   ones (`mailing.load_template`), so nothing stops working and the next
+   save writes the new names; the file is not rewritten until then. An
+   old name typed now is refused, naming the new one.
+5. **Date formats**: a named modifier after a colon, from a closed list;
+   any other is refused with the list. Only a date field takes one.
+   For Wednesday 2 December 2026:
+
+   | tag | gives |
+   |---|---|
+   | `{{assmt_date}}` | Wednesday, 12/2 |
+   | `{{assmt_date:short}}` | 12/2 |
+   | `{{assmt_date:long}}` | Wednesday, December 2 |
+   | `{{assmt_date:full}}` | Wednesday, December 2, 2026 |
+   | `{{assmt_date:day}}` | Wednesday |
+
+   Mustache has no formatting of its own (it is logic-less); this is the
+   Mailchimp / Liquid idea, kept to names so a typo cannot quietly
+   print a wrong date. A colon is legal inside a Mustache tag name.
+6. **No spell-checking** in the template boxes: it underlined
+   `pref_first`.
+
+### 35.2 Not changed
+
+What a send does, the send panel, the rules a template must pass
+(fields only, no sections), and DESIGN 34's per-course files.
+
+### 35.3 Order of work
+
+1. This section.
+2. `mailing`: the renames, the modifiers, `preview`; tests watched
+   failing.
+3. `/api/email/preview`; the template route carries the formats.
+4. The card: chips, the track, the preview pane.
+5. Demo in the browser pane; notes, map, roadmap.
+
+### 35.4 As built (2026-12-02)
+
+- **`mailing`**: `DATED`, `DATE_FORMATS`, `RENAMED`, `date_as`,
+  `renamed`, `preview`. `render` refuses, in this order: an old name
+  ("{{date}} is now {{assmt_date}}."), an unknown field, a colon on a
+  field that is not a date, and a format not on the list -- **an empty
+  one too** (`{{assmt_date:}}`), which would otherwise have printed the
+  plain date and hidden the typo.
+- **A template saved before the rename** reads with the new names, and
+  its file is not touched until the next save. Demo, still on the
+  shared file, showed `{{assmt_title}}` in the box while the shared
+  file kept `{{assessment}}` and its date.
+- **`/api/email/preview` answers a bad template with `error`**, not a
+  refusal: the card says it where a save's refusal is said
+  (`#tpl-error`), marked `data-from="preview"` so going back to Edit
+  clears only its own. The template route carries `dated` and
+  `formats` (each format as today prints), which the chips' hover and
+  the `?` draw.
+- **The chips are `button.act.chip`**, the outlined chip the app
+  already had, in the Body's monospace face -- in the sans face beside
+  the boxes they read as empty inputs. A chip inserts at the cursor of
+  the box last used; **with the cursor inside a tag, just after that
+  tag**. Found by clicking: a cursor left inside `{{assmt_date:day}}`
+  put `{{instructor}}` inside it. A chip clicked on the preview goes
+  back to Edit first. Discard redraws a preview that is showing.
+- **The `?`**: the fields, the four formats with today's values, and
+  what Preview is.
+- **Tests**: `test_mailing.py`, `TestTheRenameAndTheFormats`,
+  `TestThePreview`, `TestThePreviewRoute` and one per format; thirteen
+  breaks of the code, each caught. On Demo in the browser pane, by
+  clicking: a chip into Subject, `:day` typed, Preview, the old tag
+  refused, Discard. Demo has its own words ("1", "0"), so the
+  placeholders were seen only in the tests.
+- **Not built**: chips in the send panel. `fieldChips` takes a host and
+  a callback so it can go there.
+
+## 36. A title and date already used (agreed 2026-12-02)
+
+**What happened.** He built a MAT 106 run, saw a mistake, fixed it and
+pressed Build PDF again. Nothing printed and, as far as he could see,
+nothing was said. The build had been refused (`FolderInUse`): the fixed
+job held one paper for a different student or skill than the one
+printed, under the same title and date, so building would have erased
+the record of who held the first paper. The refusal's way out, "replace
+that run on purpose", exists only on the command line (`build
+--replace`). He got through by discarding the old run on Prior
+assessments and building again.
+
+**His words:** "having an existing name and date matching an existing
+job should already turn the build PDF button into the warning gray
+outlined version. If the job hasn't been graded yet, you should get a
+confirmation that you want to overwrite the existing job. If it is
+graded, it should tell you that you need to choose a different name for
+that date."
+
+### 36.1 The decisions
+
+1. **The tab knows, before Build, whether the title and date are
+   taken.** Whenever the title or the date changes, and when the tab
+   loads, it asks the server whether this course's record has a run of
+   that name. The server names the run with the build's own function,
+   so the tab never works out a folder name itself.
+2. **Taken and not graded: Build PDF wears the blocked outline**, with
+   no count badge, since nothing needs fixing. Its hover says it
+   replaces that run. A click asks first: "Replace Fundamentals
+   Checkpoint, Wed 2 Dec?", with when it was built and how many papers
+   for how many students, and that if any of those papers was handed
+   out the answer is to cancel and change the title or the date.
+   "Replace it" builds with `replace`, which is the command line's
+   `--replace`. Same papers or different, the question is asked: the
+   name being taken is the thing he wants to hear about.
+3. **Taken and graded: a blocker**, in the list Build already shows
+   ("Set the date", "Tick at least one student"): "Graded under this
+   title and date: change one", which points at the title. It counts in
+   the badge, and Build does not run. The server refuses it anyway.
+4. **"Graded" is one rule**: the run is flagged graded, or anything has
+   been read back from it. Discarding a run already used both; the
+   build's own refusal used only the second, so a run marked graded by
+   hand on Prior assessments could be built over. One function in
+   `record` answers it for discard, for the build, and for the tab.
+5. **The result card is brought into view whenever it changes.** It
+   sits at the top of the table, and the table scrolls; with the table
+   scrolled down, a "Building" or "Not built" card is above what can be
+   seen. (Thought to be why he saw nothing; checked while building.)
+6. **The server still decides.** `replace` is sent only after the
+   question is answered. A tab that is out of date -- another window
+   built under that name since -- still gets the refusal on the card.
+
+### 36.2 Not changed
+
+The command line. A replaced run keeps its run number (the code on a
+sheet of the old paper finds the new run's page) and keeps a delisting
+if it had one, as an ordinary rebuild does now. A folder built with
+`--no-record` is not in the record, so the tab cannot see it; such a
+build was a throwaway and is overwritten as before.
+
+### 36.3 Order of work
+
+1. This section.
+2. `record.run_state` and the one graded rule; `runner` and
+   `discard_run` use it. Tests watched failing.
+3. `/api/print/taken`; `replace` through `/api/print/build`.
+4. The tab: the lookup, the outline, the question, the blocker, the
+   card brought into view.
+5. Demo in the browser pane, by clicking; notes, map, roadmap.
+
+### 36.4 As built (2026-12-02)
+
+- **`record.run_state(path, run_id)`**: None, or the run's title, date,
+  built, papers, students, delisted, `graded` and `marks`. Its row and
+  counts are `run_detail`'s -- the first version had copied that query,
+  and a break script whose anchor matched twice is what showed it.
+  `_graded_in` is the one rule; `discard_run` and `runner.run` call it.
+  The runner's refusal now says "marked graded" for a flag with no marks.
+- **`printjob.run_name(title, date)`**: the name, which `_stem` and the
+  route both use. Not stripped by the route: "Checkpoint " (a trailing
+  space) is a different run from "Checkpoint", because the build names
+  it so. A test builds four awkward titles and asks for each.
+- **`/api/print/taken`** `{title, date}` -> `{run}`. `/api/print/build`
+  takes `replace`, passed on only when it is exactly `true`.
+- **The tab**: `printTaken` holds an answer and the title and date it is
+  for. It asks after a 250 ms pause in typing, on every load of the tab,
+  and again **at every click of Build** -- the run may have been graded
+  on Scans since, and the question says "not graded". A failed lookup is
+  a blocker that says so, not a quiet "free"; seen when the check server
+  predated the route ("no such endpoint").
+- **The card**: `showResult` / `revealResult` scroll it into view when it
+  changes (`block: "nearest"`), and not on ordinary redraws.
+- **Seen on a scratch copy of Demo** (its own home folder, so nothing of
+  his was written and no PDF opened), at 800 x 420 with the table
+  scrolled to the bottom: built "Taken Test"; Build went outlined;
+  unticked a student; Build asked "Replace Taken Test, Wed 12/2?";
+  Cancel left the change unsaved; Replace it scrolled the table up to
+  "Building", then "Built 7 students", and the record held one run of 7
+  papers. Flagged graded: a badge of 1, "Graded under this title and
+  date: change one"; typing " B" on the title turned Build green.
+- **Demo's record does not use build names**: its two runs are `chk-a`
+  and `chk-b`, seeded by hand, so "Checkpoint A, 10/26" reads as free.
+  Correct by the build's naming; a build under it would overwrite the
+  folder of that name, as before.

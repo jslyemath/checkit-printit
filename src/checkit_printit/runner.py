@@ -393,19 +393,24 @@ def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
     # changes what was printed: `--rebuilt`, which recovers a lost index
     # (who held what is unchanged, so the marks stay true), and a replay,
     # which reprints the recorded seeds exactly.
+    #
+    # "Graded" is the record's one rule (DESIGN 36): flagged graded, or
+    # anything read back. It was marks alone here, so a run marked
+    # graded by hand could be built over.
     if (publication.course_folder and not preview and not rebuilt
             and record is None):
         run_name = os.path.basename(os.path.normpath(out))
-        marked = record_mod.marks_in(
+        state = record_mod.run_state(
             course_mod.file_in(publication.course_folder, "record"),
             run_name)
-        if marked:
+        if state and state["graded"]:
+            how = (f"{state['marks']} paper(s) read back" if state["marks"]
+                   else "marked graded")
             raise BuildError(
-                f"{run_name} has been graded -- {marked} paper(s) read "
-                f"back -- so it is not built again: a new draw would "
-                f"replace, in the record, the papers that were actually "
-                f"sat. Change the title or the date to give this run its "
-                f"own folder.")
+                f"{run_name} has been graded -- {how} -- so it is not "
+                f"built again: a new draw would replace, in the record, "
+                f"the papers that were actually sat. Change the title or "
+                f"the date to give this run its own folder.")
 
     # Recovering an index is replacing a run on purpose, so it does
     # not also need `--replace`: asking for both would be asking the

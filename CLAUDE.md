@@ -127,11 +127,11 @@ the code and docs use against it; `tools/docs.py` checks this table.
 
 - **One folder is one run.** The output folder is `{title} {date}` and that
   is the run's identity. A build whose papers differ from what the record
-  says that folder produced is refused (`FolderInUse`); `--replace` goes
-  through, `--replay` is exempt, and a graded run is refused outright.
-  `--rebuilt` recovers a lost index: the page mapping comes back exactly,
-  the seeds do not, and the run is marked. Old map › "One folder is one
-  run, and a second job is refused".
+  says that folder produced is refused (`FolderInUse`); `--replace` (the
+  app asks first, DESIGN 36) goes through, `--replay` is exempt, and a
+  graded run (`record.run_state`: flagged or marked) is refused outright.
+  `--rebuilt` recovers a lost index (pages exact, seeds not; the run is
+  marked). Old map › "One folder is one run, and a second job is refused".
 - **A hand-built run is not the run he set up.** `printjob.publication_text`
   and `write_job`, from `courses/<name>/job.toml`. Old map › "A hand-built
   run is not the run he set up".
@@ -166,7 +166,7 @@ the code and docs use against it; `tools/docs.py` checks this table.
   `fileio.toml_string`, a file through `fileio.atomic_write`.
 - **`course.toml` is read by `course.config` / `config_at` / `bank_path`**,
   nothing else. `[passing]` holds thresholds (default 1), not `bank.xml`.
-  `\date` and `\author` (semester, instructor) come from it too.
+  `\date`/`\author`: semester, `professor`; emails: `course.email_name`.
 - **`skills` sits under `[assessment]`** in `availability.toml`, which is a
   local copy of what the form offers and can drift; `nothing_to_say()`
   refuses a push with no skills or no date. No file reads as
@@ -278,9 +278,9 @@ the code and docs use against it; `tools/docs.py` checks this table.
   `form.call` still retries.
 - **`mailed` records what each email said, per skill**; a student is due
   again when a mark changes. Only `due` letters are sent.
-- **The template is the home's** (`email.toml`, every course), Mustache
-  field tags only, read by `mailing.render` -- not pystache, which lets an
-  unclosed section through even in strict mode. An unknown field refuses.
+- **The template is the course's** (`email.toml`; DESIGN 34): field tags,
+  and a date's `:short`/`:long`/`:full`/`:day` (35), by `mailing.render`,
+  not pystache (lets unclosed sections through). Unknown fields refuse.
 - **The words are the gradebook matching's** (`[marks]`), else "Pass" /
   "Not yet", and the page says which.
 - **Scans has one row per paper, however many sheets** (DESIGN 31). Scan

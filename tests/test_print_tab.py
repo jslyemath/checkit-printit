@@ -91,7 +91,7 @@ class TestBuildSavesFirst:
         course_mod.init("P", bank=str(bank_dir), adopt=None)
         built = []
         monkeypatch.setattr(gui_mod, "_build",
-                            lambda course, preview, seed=None:
+                            lambda course, preview, seed=None, replace=False:
                             built.append(preview) or {"built": True})
         return gui_mod, gui_mod.Course("P"), built
 

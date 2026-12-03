@@ -103,6 +103,98 @@ class TestTheHeaderFieldsCanBeSet:
             "TEST 101", root=course_root)["professor"] == 'O"Hara'
 
 
+# ------------------------------------------------- the name in emails --
+
+class TestTwoInstructorNames:
+    """A surname in the printed corner, a first name at the foot of a
+    letter (DESIGN 33): `professor` and `email_name`."""
+
+    def test_a_new_course_has_the_key_to_fill(self, course_root):
+        path = os.path.join(course_mod.path_for("TEST 101", course_root),
+                            course_mod.CONFIG)
+        assert 'email_name = ""' in open(path, encoding="utf-8").read()
+
+    def test_emails_sign_with_the_email_name(self, course_root):
+        course_mod.save_identity(
+            "TEST 101", {"professor": "Slye", "email_name": "Robin"},
+            root=course_root)
+        assert course_mod.email_name("TEST 101", root=course_root) == "Robin"
+        assert course_mod.identity(
+            "TEST 101", root=course_root)["professor"] == "Slye"
+
+    def test_left_empty_emails_use_the_print_name(self, course_root):
+        """The behaviour before the key existed."""
+        course_mod.save_identity("TEST 101", {"professor": "Slye",
+                                              "email_name": "  "},
+                                 root=course_root)
+        assert course_mod.email_name("TEST 101", root=course_root) == "Slye"
+
+    def test_a_file_from_before_the_key_signs_as_it_did(self, course_root):
+        """Absence means the old behaviour: no `email_name` line at all."""
+        path = os.path.join(course_mod.path_for("TEST 101", course_root),
+                            course_mod.CONFIG)
+        text = open(path, encoding="utf-8").read()
+        assert text.count('email_name = ""\n') == 1
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace('email_name = ""\n', ""))
+        course_mod.save_identity("TEST 101", {"professor": "Slye"},
+                                 root=course_root)
+        assert "email_name" not in open(path, encoding="utf-8").read()
+        assert course_mod.email_name("TEST 101", root=course_root) == "Slye"
+
+    def test_setting_it_on_an_old_file_puts_it_beside_the_print_name(
+            self, course_root):
+        """Under `professor`: not under `[bank]`, where it would belong to
+        that table and never be read, and not under a comment that heads
+        `[bank]` -- Demo's file has one, and the key landed beneath it."""
+        path = os.path.join(course_mod.path_for("TEST 101", course_root),
+                            course_mod.CONFIG)
+        text = open(path, encoding="utf-8").read()
+        assert text.count('email_name = ""\n\n[bank]') == 1
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace('email_name = ""\n\n[bank]',
+                                 "\n# The bank, described.\n[bank]"))
+        course_mod.save_identity("TEST 101", {"email_name": "Robin"},
+                                 root=course_root)
+        lines = open(path, encoding="utf-8").read().splitlines()
+        at = lines.index('email_name = "Robin"')
+        assert lines[at - 1].startswith("professor")
+        assert course_mod.email_name("TEST 101", root=course_root) == "Robin"
+
+    def test_a_file_with_none_of_them_gets_them_above_bank(self, tmp_path):
+        """No identity line to follow: above `[bank]`, as before."""
+        folder = tmp_path / "Bare"
+        folder.mkdir()
+        (folder / course_mod.CONFIG).write_text(
+            '[bank]\npath = "x"\n', encoding="utf-8")
+        course_mod.save_identity("Bare", {"email_name": "Robin"},
+                                 root=str(tmp_path))
+        lines = (folder / course_mod.CONFIG).read_text(
+            encoding="utf-8").splitlines()
+        assert lines.index('email_name = "Robin"') < lines.index("[bank]")
+
+
+class TestSettingsHasAFieldForEach:
+    """The Settings tab's list is a second copy of `IDENTITY`; held here.
+    A key it lacks is a key no one can set from the app."""
+
+    STATIC = os.path.join(os.path.dirname(course_mod.__file__),
+                          "gui", "static")
+
+    def test_the_page_s_list_is_identity(self):
+        import re
+        js = open(os.path.join(self.STATIC, "app.js"),
+                  encoding="utf-8").read()
+        (listed,) = re.findall(r"const IDENTITY_FIELDS = \[([^\]]*)\]", js)
+        assert tuple(re.findall(r'"([^"]+)"', listed)) == course_mod.IDENTITY
+
+    def test_every_key_has_its_input(self):
+        html = open(os.path.join(self.STATIC, "index.html"),
+                    encoding="utf-8").read()
+        for key in course_mod.IDENTITY:
+            assert f'id="course-{key}"' in html, key
+
+
 # ---------------------------------------------------------------- noticing --
 
 class TestABlankCornerIsReported:

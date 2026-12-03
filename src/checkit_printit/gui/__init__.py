@@ -691,7 +691,7 @@ def _course_identity(course):
 
 
 def api_course_identity(course, body):
-    """Set the four header scalars in `course.toml`.
+    """Set the scalars at the top of `course.toml` (`course.IDENTITY`).
 
     There was no way to set these from anywhere: the course template
     writes `semester` and `professor` empty, `init` is the only command
@@ -1478,7 +1478,7 @@ def _check_chart_matches_room(course):
             + "\n\nOpen Seats and save it to rewrite seating.toml.")
 
 
-def _build(course, preview, seed=None):
+def _build(course, preview, seed=None, replace=False):
     import tempfile
 
     _check_chart_matches_room(course)
@@ -1500,24 +1500,27 @@ def _build(course, preview, seed=None):
                 root=scratch.name if scratch else None)
         except printjob_mod.PrintJobError as exc:
             raise GuiError(str(exc)) from None
-        return _run_build(folder, preview, seed)
+        return _run_build(folder, preview, seed, replace)
     finally:
         if scratch is not None:
             scratch.cleanup()
 
 
-def _run_build(folder, preview, seed):
+def _run_build(folder, preview, seed, replace=False):
     try:
         result = runner_mod.run(
             os.path.join(folder, "publication.toml"),
-            do_compile=not preview, seed=seed, preview=preview)
+            do_compile=not preview, seed=seed, preview=preview,
+            replace=replace)
     except assemble_mod.FolderInUse as exc:
-        # Its own branch so the wording can be about this app, which
-        # has no --replace: here the way out is the title and date
-        # fields at the top of the page, and they are one click away.
+        # Its own branch so the wording can be about this app. The tab
+        # asks before replacing a run (DESIGN 36), so reaching this
+        # means it did not know the name was taken -- another window
+        # built under it since. Building again asks.
         raise GuiError(
             f"{exc} The title and date at the top of this tab are what "
-            f"name the folder.") from None
+            f"name the folder; Build PDF again asks whether to replace "
+            f"it.") from None
     except runner_mod.BuildError as exc:
         raise GuiError(str(exc)) from None
 
@@ -1676,7 +1679,25 @@ def api_print_build(course, body):
     """
     if "draft" in body:
         api_print_save(course, {"draft": body["draft"]})
-    return _build(course, preview=False, seed=body.get("seed"))
+    # `replace` is the tab having asked (DESIGN 36). A graded run is
+    # refused whatever it says, by the build itself.
+    return _build(course, preview=False, seed=body.get("seed"),
+                  replace=body.get("replace") is True)
+
+
+def api_print_taken(course, body):
+    """Whether this course's record already has a run under a title and
+    date, and whether it is graded (DESIGN 36). `run` is None when the
+    name is free. Asked as the title and date are typed, before any
+    save, so it takes them from the request rather than the draft.
+    Not stripped here: the name is whatever the build would call it,
+    and `run_name` is the one place that decides."""
+    title = str(body.get("title") or "")
+    date = str(body.get("date") or "")
+    if not date.strip():
+        return {"run": None}
+    name = printjob_mod.run_name(title, date)
+    return {"run": record_mod.run_state(course.file("record"), name)}
 
 
 def _open_after_build(out):
@@ -4014,25 +4035,61 @@ def _bank_slugs_for(course):
 # ------------------------------------------------------- emailing (21) --
 #
 # Every rule is in `mailing.py`; these only gather what it needs from the
-# course and hand back what it says. The template is the home's, shared
-# by every course (his choice, 2026-11-19), so the two template routes
-# ignore which course is open.
+# course and hand back what it says. The template is the open course's
+# own (DESIGN 34); it was the home's, shared by every course, until
+# Demo's edits turned up in MAT 106.
 
-def api_email_template(_course, _body):
-    """The saved template, or printit's default, and the fields it takes."""
+def api_email_template(course, _body):
+    """This course's template -- or where it starts from -- and the
+    fields it takes. `source` is "course", "shared" or "default"."""
     try:
-        template = mailing_mod.load_template()
+        template = mailing_mod.load_template(course.path)
     except mailing_mod.MailError as exc:
         raise GuiError(str(exc)) from None
+    today = datetime.date.today()
     return {"subject": template.subject, "body": template.body,
-            "saved": template.saved, "fields": dict(mailing_mod.FIELDS),
-            "path": mailing_mod.template_path()}
+            "saved": template.saved, "source": template.source,
+            "fields": dict(mailing_mod.FIELDS),
+            "dated": list(mailing_mod.DATED),
+            # Each date format, as today would print, for the chips
+            # (DESIGN 35): `{"": "Wednesday, 12/2", "short": "12/2", ...}`.
+            "formats": {f: mailing_mod.date_as(today, f)
+                        for f in mailing_mod.DATE_FORMATS},
+            "path": mailing_mod.template_path(course.path)}
+
+
+def api_email_preview(course, body):
+    """The template on the card -- saved or not -- as Alex Rivera would
+    get it today (DESIGN 35), through the code a send uses. A template
+    that cannot be filled comes back as `error`, for the pane to show."""
+    template = mailing_mod.Template(subject=str(body.get("subject") or ""),
+                                    body=str(body.get("body") or ""))
+    try:
+        words = mailing_mod.words_for(course.path)
+    except mailing_mod.MailError:
+        words = None                     # the preview says which is missing
+    bank = course.bank()
+    skills = None
+    if bank is not None:
+        skills = []
+        for slug in bank.slugs()[:2]:
+            try:
+                skills.append((slug, bank.skill_title(slug)))
+            except BankError:
+                skills.append((slug, slug))
+    try:
+        subject, text = mailing_mod.preview(
+            template, skills, words, course_mod.email_name(course.name),
+            datetime.date.today())
+    except mailing_mod.MailError as exc:
+        return {"subject": "", "body": "", "error": str(exc)}
+    return {"subject": subject, "body": text, "error": ""}
 
 
 def api_email_template_save(course, body):
     try:
         mailing_mod.save_template(str(body.get("subject") or ""),
-                                  str(body.get("body") or ""))
+                                  str(body.get("body") or ""), course.path)
     except mailing_mod.MailError as exc:
         raise GuiError(str(exc)) from None
     return api_email_template(course, {})
@@ -4043,7 +4100,7 @@ def _email_inputs(course, body):
 
     The subject and body come from the request when it carries them --
     edited in the panel for this send only, never saved -- and from the
-    home's template when it does not.
+    course's template when it does not.
     """
     path = course.file("record")
     run_id = str(body.get("id") or "").strip()
@@ -4067,7 +4124,7 @@ def _email_inputs(course, body):
     except pageindex_mod.PageIndexError:
         index = None
     try:
-        saved = mailing_mod.load_template()
+        saved = mailing_mod.load_template(course.path)
         words = mailing_mod.words_for(course.path)
         template = mailing_mod.Template(
             subject=str(body["subject"]) if "subject" in body else saved.subject,
@@ -4079,7 +4136,7 @@ def _email_inputs(course, body):
             resend=[str(s) for s in (body.get("resend") or [])])
     except mailing_mod.MailError as exc:
         raise GuiError(str(exc)) from None
-    instructor = course_mod.identity(course.name).get("professor", "")
+    instructor = course_mod.email_name(course.name)
     return detail, letters, template, words, instructor
 
 
@@ -4293,6 +4350,7 @@ ROUTES = {
     "/api/print/draft/open": api_print_draft_open,
     "/api/print/preview": api_print_preview,
     "/api/print/build": api_print_build,
+    "/api/print/taken": api_print_taken,
     "/api/run/open": api_run_open,
     "/api/computer": api_computer,
     "/api/computer/save": api_computer_save,
@@ -4308,6 +4366,7 @@ ROUTES = {
     "/api/run/reuse": api_run_reuse,
     "/api/email/template": api_email_template,
     "/api/email/template/save": api_email_template_save,
+    "/api/email/preview": api_email_preview,
     "/api/email/plan": api_email_plan,
     "/api/email/ready": api_email_ready,
     "/api/email/send": api_email_send,

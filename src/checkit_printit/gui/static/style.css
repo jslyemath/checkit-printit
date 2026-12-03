@@ -1671,6 +1671,33 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   margin: 0;
 }
 .fieldlist dd { margin: 0; }
+.fieldlist + p { margin-top: var(--s3); }
+
+/* The email card (DESIGN 35): the fields as a column of chips on the
+   left, and on the right one pane that is the template or, swapped by
+   the track above it, the email it makes. */
+.mailcard {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s4);
+  align-items: start;
+}
+.mailchips {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--s1);
+}
+/* In the Body's face: a chip is what it types, and in the sans face
+   beside the boxes it read as one more empty field. */
+.mailchips .chip {
+  margin-left: 0;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+}
+.mailpane { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.mailpane > .track { align-self: flex-start; }
 
 /* The pickers inside Print job are the same control as the Update form's
    list, just shorter. */
@@ -3771,6 +3798,10 @@ button.ppull {
 }
 button.ppull:hover:not(:disabled) { border-color: var(--line-strong); color: var(--accent); }
 button.ppull svg { width: 16px; height: 16px; --glyph-size: 16; }
+/* Turning while a pull runs, whoever started it (DESIGN 33): the
+   spinner's own rotation, on the refresh glyph. */
+button.ppull.busy svg { animation: pspin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { button.ppull.busy svg { animation: none; } }
 .presponses {
   font-size: var(--t-sm);
   color: var(--muted);

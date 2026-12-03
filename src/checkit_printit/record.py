@@ -672,14 +672,11 @@ def discard_run(path, run_id):
         raise RecordError(f"{path} does not exist, so there are no runs.")
     db = connect(path)
     try:
-        row = db.execute("SELECT graded FROM run WHERE run_id = ?",
+        row = db.execute("SELECT 1 FROM run WHERE run_id = ?",
                          (run_id,)).fetchone()
         if row is None:
             raise RecordError(f"no run called {run_id!r}.")
-        marks = db.execute(
-            "SELECT COUNT(*) FROM attempt WHERE run_id = ?",
-            (run_id,)).fetchone()[0]
-        if row["graded"] or marks:
+        if _graded_in(db, run_id)[0]:
             raise RecordError(
                 f"{run_id} has been graded, so it cannot be discarded. "
                 f"What was read back from it is the record of an "
@@ -1134,6 +1131,47 @@ def marks_in(path, run_id):
                           (run_id,)).fetchone()[0]
     finally:
         db.close()
+
+
+def _graded_in(db, run_id):
+    """`(graded, marks)` for one run: **the one rule** for "graded"
+    (DESIGN 36). Flagged graded on Prior assessments, or anything read
+    back from it -- either is a judgement that has to stay findable.
+
+    Discarding a run already asked both; the build's refusal asked only
+    for marks, so a run marked graded by hand could be built over.
+    """
+    row = db.execute("SELECT graded FROM run WHERE run_id = ?",
+                     (run_id,)).fetchone()
+    marks = db.execute("SELECT COUNT(*) FROM attempt WHERE run_id = ?",
+                       (run_id,)).fetchone()[0]
+    return bool((row is not None and row["graded"]) or marks), marks
+
+
+def run_state(path, run_id):
+    """What the record holds under one run name, or None for nothing.
+
+    What the Print job tab asks while a title and date are typed, so
+    Build can say beforehand that it would replace a run, or that it
+    cannot because that run is graded (DESIGN 36). The build asks the
+    same question through the same function before it writes.
+
+    The run's row and counts are `run_detail`'s, so there is one query
+    for what a run is; this adds only the graded rule.
+    """
+    detail = run_detail(path, run_id)
+    if detail is None:
+        return None
+    db = connect(path)
+    try:
+        graded, marks = _graded_in(db, run_id)
+    finally:
+        db.close()
+    return {"run": run_id, "title": detail["title"], "date": detail["date"],
+            "built": detail["built"], "papers": detail["papers"],
+            "students": detail["students"],
+            "delisted": bool(detail["delisted"]),
+            "graded": graded, "marks": marks}
 
 
 def recorded_in(path, run_ids):

@@ -108,8 +108,13 @@ SHORT = {"Quill Abacus": "AD has 1 of 2 pages",
          "Sable Cogwheel": "AD has 1 of 2 pages"}
 
 #: The template saved on Settings, every field a student would notice.
-SUBJECT = "{{assessment}} for {{name}}"
-BODY = "Hi {{pref_first}},\n\n{{results}}\n"
+SUBJECT = "{{assmt_title}} for {{name}}"
+BODY = "Hi {{pref_first}},\n\n{{results}}\n\n{{instructor}}\n"
+
+#: The course's two instructor names (DESIGN 33), invented and unlike:
+#: a letter signed with the print name is the bug.
+PRINT_NAME = "Quillfeather"
+EMAIL_NAME = "Orla"
 
 #: The run's skills in order, their titles, and printit's own words for
 #: a mark (the course has no gradebook matching).
@@ -261,6 +266,8 @@ def chain(bank_dir, tmp_path_factory):
 
         # -- the course: a roster, a room, a connected form ------------
         course_mod.init(COURSE, bank=str(bank), adopt=None)
+        course_mod.save_identity(COURSE, {"professor": PRINT_NAME,
+                                          "email_name": EMAIL_NAME})
         folder = os.path.join(str(home), "courses", COURSE)
         roster = roster_mod.Roster([
             roster_mod.Student(name=f"{s['first']} {s['last']}", skills=[],
@@ -480,7 +487,8 @@ def _expected(chain, happened=WHAT_HAPPENED):
             greet = student.get("pref_first") or student["first"]
             out[_address(student)] = (
                 f"Quiz 5 for {shown}",
-                f"Hi {greet},\n\n" + "\n".join(lines) + "\n", pages)
+                f"Hi {greet},\n\n" + "\n".join(lines)
+                + f"\n\n{EMAIL_NAME}\n", pages)
     return out
 
 
