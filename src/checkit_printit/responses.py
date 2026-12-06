@@ -141,6 +141,25 @@ class Collected:
         count = collections.Counter(d for _, d in self.rows)
         return sorted(count.items(), reverse=True)
 
+    def problems(self):
+        """`{ISO date: {"unknown_emails": [address], "unrecognised":
+        [(address, option)]}}`, for the dates that have any.
+
+        Per date, so the app can warn about the date it imports from and
+        no other (DESIGN 37.4). A response with no date ticked is on no
+        date, and so in none of these."""
+        out = {}
+
+        def slot(iso):
+            return out.setdefault(iso, {"unknown_emails": [], "unrecognised": []})
+
+        for email, iso in self.unknown_emails:
+            slot(iso)["unknown_emails"].append(email)
+        for (_, iso), row in sorted(self.rows.items()):
+            for option in row["unknown"]:
+                slot(iso)["unrecognised"].append((row["email"], option))
+        return out
+
 
 def collect_all(raw_responses, roster, items, known_skills=()):
     """Join every response to a student and a date. Decides nothing it
@@ -287,6 +306,8 @@ class PullOutcome:
     record_path: str = ""
     #: `[(ISO date, answers)]`, newest first, for every date the form has.
     dates: list = dataclasses.field(default_factory=list)
+    #: `Collected.problems()`: what is wrong, by date.
+    problems: dict = dataclasses.field(default_factory=dict)
 
     @property
     def trouble(self):
@@ -353,7 +374,7 @@ def pull_for_course(space, *, write=True, force=False):
         pulled=summary(collected, people, av.date),
         total=len(raw), assessment=av.name, date=av.date,
         known_from_bank=bank is not None, record_path=record_path,
-        dates=collected.dates())
+        dates=collected.dates(), problems=collected.problems())
 
     if not write:
         return out

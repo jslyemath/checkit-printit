@@ -16,6 +16,7 @@ import os
 import sys
 
 import pytest
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -512,10 +513,11 @@ class TestTheSaveEndpoint:
     thrown away on save and every hand-matched page written nowhere
     at all, both reporting success.
 
-    So a decision may name a student -- and is taken only where the
-    print record says that student was handed that skill in that run.
-    A stale page still cannot attach a decision to somebody who was
-    never given the paper, which is the mistake nobody would notice.
+    So a decision may name a student -- anyone on the roster, since a
+    paper handed to somebody else, or an extra, was printed for nobody
+    who sat it (DESIGN 39). A stale page still cannot attach a decision
+    to somebody who is not in the course, nor turn a paper into a skill
+    that is not printed on it.
     """
 
     @pytest.fixture
@@ -526,6 +528,13 @@ class TestTheSaveEndpoint:
         # The fixture's record, where the course keeps its own.
         import shutil
         shutil.copy(db, course_mod.file_in("Test", "record"))
+        # Ada and Bo were printed papers; Cy was printed nothing.
+        Path(course_mod.file_in("Test", "roster")).write_text(
+            "".join(f'[[student]]\nname = "{name}"\nsid = "{sid}"\n'
+                    f'section = "820"\nskills = []\n'
+                    for sid, name in (("001", "Ada Byron"), ("002", "Bo Reed"),
+                                      ("003", "Cy Lund"))),
+            encoding="utf-8")
         return gui_mod.Course("Test")
 
     @pytest.fixture
@@ -558,16 +567,16 @@ class TestTheSaveEndpoint:
         assert out["runs"] == ["first"]
 
     def test_the_browser_cannot_invent_a_student(self, course, read):
-        """A sid nobody was printed anything for is refused outright.
+        """A sid that is not on the roster is refused outright.
 
         It used to be ignored, and that silence is what made the bug
         above possible: a correction and an invention looked the same
         from here, so both were dropped. Refusing says which.
         """
-        with pytest.raises(gui_mod.GuiError, match="did not print"):
+        with pytest.raises(gui_mod.GuiError, match="not on this course"):
             gui_mod.api_scan_save(course, {"decisions": [
                 {"id": "1-1", "outcome": "passed",
-                 "sid": "999", "skill": "W9", "run": 1}]})
+                 "sid": "999", "skill": "W1", "run": 1}]})
         path = course.file("record")
         assert record.attempts_for(path, "999") == [], (
             "the browser's sid reached the database")
@@ -594,14 +603,31 @@ class TestTheSaveEndpoint:
         assert record.attempts_for(path, "001") == [], (
             "the mark stayed on the student the code named")
 
-    def test_a_rematch_to_a_paper_they_never_had_is_refused(self, course,
-                                                            read):
-        """Bo was printed W1 in that run and not W2. A paper cannot be
-        moved to somebody who was never given that skill, however much
-        the handwriting looks like theirs."""
-        with pytest.raises(gui_mod.GuiError, match="did not print"):
+    def test_a_paper_handed_to_somebody_else_is_theirs(self, course, read):
+        """Bo was printed W1 in that run and not W2; Ada's W2 was handed
+        to him (DESIGN 39). Until 2026-12-03 this was refused, and the
+        paper could not be recorded against the student who wrote it."""
+        out = gui_mod.api_scan_save(course, {"decisions": [
+            {"id": "1-2", "outcome": "passed",
+             "sid": "002", "skill": "W2", "run": 1}]})
+        assert [r["slug"] for r in
+                record.attempts_for(course.file("record"), "002")] == ["W2"]
+        assert out["unprinted"] == [], (
+            "a paper moved on purpose was reported as a disagreement")
+
+    def test_somebody_printed_nothing_at_all(self, course, read):
+        """Cy was printed nothing in that run: one of the extras."""
+        gui_mod.api_scan_save(course, {"decisions": [
+            {"id": "1-1", "outcome": "passed",
+             "sid": "003", "skill": "W1", "run": 1}]})
+        assert [r["slug"] for r in
+                record.attempts_for(course.file("record"), "003")] == ["W1"]
+
+    def test_the_skill_printed_on_the_paper_stays(self, course, read):
+        """Whose paper it is may change; what it is may not."""
+        with pytest.raises(gui_mod.GuiError, match="printed on it"):
             gui_mod.api_scan_save(course, {"decisions": [
-                {"id": "1-2", "outcome": "passed",
+                {"id": "1-1", "outcome": "passed",
                  "sid": "002", "skill": "W2", "run": 1}]})
         assert record.attempts_for(course.file("record"), "002") == []
 
@@ -1149,6 +1175,41 @@ class TestARowWhoseStudentCameFromTheGrid:
         assert rows[0]["name"] == ""
         assert rows[0]["byId"] is False
         assert rows[0]["unowned"] is True
+
+
+class TestAPaperThatIsNoOnes:
+    """DESIGN 38. A paper printed without a name that he set aside as no
+    one's is stored against nobody by the save, and opened again it has
+    to come back set aside -- marked `aside`, which the page puts
+    straight into Other pages -- or Save waits on it again."""
+
+    measured = TestARowWhoseStudentCameFromTheGrid.measured
+    sheet = TestARowWhoseStudentCameFromTheGrid.sheet
+
+    def rows(self, sheets, dismissed=None):
+        return gui_mod._review_rows(
+            scans_mod.Batch(sheets=sheets), "/no/such/record.db", {}, {},
+            dismissed=dismissed)
+
+    def test_stored_against_nobody_it_comes_back_aside(self, measured):
+        rows = self.rows([self.sheet()], dismissed={("copier-1.pdf", 1)})
+        assert rows[0]["aside"] is True
+
+    def test_never_saved_it_is_asked_about(self, measured):
+        assert self.rows([self.sheet()])[0]["aside"] is False
+
+    def test_a_printed_name_is_never_no_one_s(self, measured):
+        """A page of a named paper stored against nobody is not a
+        decision about whose it is, and the row stays."""
+        rows = self.rows([self.sheet(sid="001")],
+                         dismissed={("copier-1.pdf", 1)})
+        assert rows[0]["aside"] is False
+
+    def test_each_sheet_carries_its_picture_for_other_pages(self, measured):
+        sheet = self.sheet()
+        sheet.cuts["page"] = "whole"
+        [page] = self.rows([sheet])[0]["pages"]
+        assert page["at"][0]["look"] == "jpeg:whole"
 
 
 class TestAStackComesBackAsHeLeftIt:

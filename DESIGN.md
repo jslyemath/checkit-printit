@@ -7012,3 +7012,480 @@ build was a throwaway and is overwritten as before.
   and `chk-b`, seeded by hand, so "Checkpoint A, 10/26" reads as free.
   Correct by the build's naming; a build under it would overwrite the
   folder of that name, as before.
+
+## 37. The Print tab, his look of 2026-12-03
+
+**His words**, in order: the settings panel "overlaps the table in a
+sense. The table doesn't have a right margin with the scrollbars native
+to the table. Rather the entire page container is what is being
+scrolled. I like the one from progress better." The frozen headings are
+"a different color for some reason". Individual should be hidden "if
+Import Choices is set to None" -- but shown for an import whose answers
+are all none. The version box has "ever so slightly too much padding in
+the middle". The result card "doesn't look like it should belong above
+the table"; options wanted. A long build gave "no indicator of if it
+failed or was just taking awhile"; options wanted, researched.
+
+### 37.1 The decisions
+
+1. **The table is the shared card** (`.scroller`), as on the Roster and
+   Progress: the card has its own border, and its own scrollbars inside
+   that border. It sits in `.ptable` with a margin all round, so a gap
+   separates it from the settings panel. `.ptable` no longer scrolls.
+   Measured before: the scrolling box was `.ptable`, 533px of a 560px
+   card at a 900px window, so the card's right edge ran under the panel
+   and the scrollbar sat against it. The workarounds that box needed go
+   with it: the card's missing left border, drawn instead by a shadow on
+   the frozen tick column, and the rounded corners on two cells.
+2. **Frozen headings take the heading colour, once for every table.**
+   The shared frozen-column rule paints frozen cells `--panel`,
+   headings included, and outranks each table's heading rule. The
+   Roster and Progress each won it back with a rule of their own;
+   Print had none (measured: 0.255 against 0.300 lightness), and the
+   matched table on Scans had none either. One rule beside the shared
+   one now colours every frozen heading, and Progress's copy goes.
+3. **Individual is hidden when there is nothing individual to show**:
+   Import choices is None, and no paper has skills of its own -- no
+   hand-set skills, no spare's. The heading then reads "Everyone",
+   sorting as before, and the box is one part. A skill set by hand on
+   one paper brings the column back, because hiding it would hide
+   something that prints. An import whose answers are all "none" still
+   shows it, with its "none" chips.
+4. **The version box is 55px, not 60.** Measured: about 10px of space
+   before the letter, 16 between letter and chevron, 11 after. At
+   55px the middle is 11.
+
+### 37.2 Open: where the result card goes
+
+Drafted as mockups in the running app (`tools/mockups/
+printstatus.js`); his pick decides. Not built.
+
+### 37.3 Open: what a long build shows
+
+**What can be known while it runs.** The build is: check and draw the
+papers (`assemble`, about a second), write the record, `pdflatex` twice
+(`compile.PASSES`, for "Page 3 of 12"), then split the PDF into the
+student and key files. pdflatex prints `[n` as it finishes each page,
+and through a pipe that arrives as it happens: on a scratch copy of
+Demo, 16 pages, the first pass took 3.7s with page 1 at 2.3s (packages
+and fonts loading) and page 16 at 3.5s; the second pass 2.3s. The first
+pass does not know how many pages there will be; the second does,
+exactly, from the first. The app's build is one request that waits;
+the server answers other requests meanwhile (Scans already polls a read
+this way, `/api/scan/status`).
+
+**The guidance** (Nielsen Norman Group): a wait of a few seconds wants
+a looping indicator; past about ten seconds, when attention leaves, a
+percent-done one. A build of a whole class is the second kind.
+
+**The app's precedent**: the Scans drop box *is* its progress bar,
+filling as pages are read, with "12 / 40" in its words -- "the control
+never went anywhere".
+
+Options drafted alongside 37.2.
+
+### 37.4 His second look (2026-12-03)
+
+1. **No floor under the table.** The skills column was wide in a
+   narrow window, and brought a scrollbar with it, because the table
+   had a 560px minimum and that column took what the others left. Each
+   column holds its own minimum; the floor is gone.
+2. **One part, "Skills".** With Individual hidden the heading reads
+   "Skills"; with two parts, "Individual" and "Everyone" as before.
+3. **A pull says how it went on its own button**, in Import choices,
+   and nowhere else; no card, no "Pulled" and a time. His words: "Less
+   text, always." The button turns while it runs (as now), shows a tick
+   for a moment when it worked, and stays in the warning colour when it
+   did not, with the reason under the box until a pull works.
+4. **"17 of 38 responded" is unchanged**, and is the only count: the
+   form's total across every date is not shown.
+5. **A warning belongs to its date.** An address on nobody's roster, or
+   a choice that is not a skill, is shown under the box only while that
+   date is the one imported from. A response with no date ticked belongs
+   to no date and is not shown. The pull reports its problems per date
+   (`problems`) so the tab can pick; it used to report them for the
+   course's current assessment date only.
+6. **A long build: Build fills, with the page count** (37.3, option 1).
+   The fill is the Scans box's own; the mockup's dim one was wrong. Its
+   look, and what Build says before page 1, go back to him as a mockup
+   first.
+7. **The built result: still open.** He likes it in the bar, with the
+   files to hand right after a build, but not far from Build, not with
+   a cross, and not with Open and Reset left alone in the header.
+   Redrawn as mockups.
+
+### 37.5 His third look (2026-12-05)
+
+Drawn as one board on the real app (`tools/mockups/softcolor.js`).
+
+1. **The soft fill, no gradient.** No sweep while it waits.
+2. **A percent, from the first second, across both passes.** The first
+   pass is not a moment: on a copy of the 12/2 job (436 pages) it took
+   26s and the second 24s, page 1 appearing at 4.9s. So the bar does
+   not wait for the second pass to know a total. `assemble` knows how
+   many papers it drew, and writes a marker before each into
+   `main.tex` (not into `printit.sty`, so no bank needs reinstalling);
+   the bar runs 0 to 50% over the first pass and 50 to 100% over the
+   second, by papers. Before the first paper, while LaTeX loads (about
+   5s), Build says "Building" with no fill. **The words are the
+   percent alone**, "43%", in the main text colour. **No leading
+   edge.**
+3. **Build becomes the files.** When the build is done, Build's place
+   holds Students and Keys, in Build's own green, joined as Build and
+   its chevron are. Open and Reset stay in the header.
+   **Rebuild (his word and his design, 2026-12-05).** As soon as
+   anything that would make the PDFs different changes, the button
+   says **Rebuild**. That covers the job's own settings and also what
+   the job draws from without being part of it: the bank's exercises,
+   the roster, the theme. The tool notices those by fingerprint, as
+   figures already are (`figure-keys.json`). For a change it cannot
+   see, Rebuild is also in the chevron's menu, above "Save as draft".
+   Rebuild goes through 36's "Replace X?" and is refused once graded.
+   A rebuild draws the papers afresh, so it is never how to get more
+   copies of papers already handed out: that is opening Students
+   again. While the face says Rebuild, the last build's files move
+   into the menu as "Last Papers" and "Last Keys", so the menu
+   always holds what the face
+   does not. The word says what will happen: **Build** when the
+   title or date is new, which makes a second run and leaves the old
+   one alone; **Rebuild** only when it would replace a run (his yes
+   to both, 2026-12-05).
+4. **The soft accent: halfway between A and B**, oklch(0.400 0.0825
+   165), #04553C, in dark mode; light mode is unchanged. He chose it
+   2026-12-05. Dark mode's was #1D3D30, 1.32:1 against
+   the panel -- fainter than a border line (1.58:1) -- and between the
+   two grey surfaces in lightness, so it reads as a stained panel
+   rather than a choice. Drawn at four strengths; the last he asked
+   for is halfway between A and B, oklch(0.400 0.0825 165), #04553C:
+   1.79:1 against the panel. Text on it: the accent green 5.30:1 and
+   the main text 7.74:1, both over the 4.5:1 WCAG asks of ordinary
+   text. **The Scans box's words while reading are the muted grey,
+   which fails on every candidate (3.30:1 here) and already fails
+   today (4.48:1)**: those words go to the main text colour, 7.74:1
+   (his yes, 2026-12-05). The fill against its surroundings is
+   under 3:1 at every strength, which matters only where the fill
+   alone says something: tiles, chips, the moved version box, a
+   hovered icon and a file over the drop box also carry the accent
+   border (9.47:1); the progress fills carry their numbers; the rail
+   and the Include toggles say it with the fill and the green text.
+5. **The Scans box says "Drop scans here"**, at the body size (15px,
+   was 12px), from "Drop the copier's PDFs here". The other upload
+   boxes looked at say both ways in, "drag here or browse"; this one
+   does not, because the filled plus is already the button and the
+   whole box is the control. The words live in the HTML only;
+   `scanIdle` reads them back from there.
+6. **"Students" becomes "Papers"** (his yes, 2026-12-05). "Students"
+   named the people, not the file: beside a count of students and a
+   Students column it read as a list of them. "Papers" is the word the
+   record, Scans and this document already use for what a student
+   writes on, fits a quiz, an exam or the Extravaganza alike, and pairs
+   with Keys. Not "Assessments" (long, and the viewer's assessment
+   builder is something else), not "Skills" (a paper holds several),
+   not "Handouts" (reads as something to read). One name everywhere,
+   not a label over an old name:
+   - the button, the "Open after a build" toggle, and the file's key
+     in the app, the CLI (`--open papers`) and `settings.toml`;
+   - a build writes `<run> papers.pdf`.
+   Older things keep working (principle 9): a run built before this
+   has `<run> students.pdf`, which is still found and opened, and never
+   renamed, since a run with marks is not touched; a `settings.toml`
+   that says "students" means papers. A split removes the old name as
+   well as the new before writing, so a rebuilt old run is not left
+   with both. The CLI refuses `--open students` with its list of
+   choices rather than guessing. Counts of students stay "students":
+   they count people.
+
+### 37.6 How 37.5 is built (2026-12-05)
+
+**The percent.**
+
+1. `main.tex` says where it is. Before every `\skillpage` -- each
+   skill of each paper, spare and key set -- `assemble` writes
+   `\typeout{printit-progress N/T}`. Finer than a mark per paper: a
+   class of eight is a dozen steps by papers and forty by skill pages.
+   Nothing prints; the line goes to pdflatex's terminal output only.
+   The text of the line is one function in `compile.py`, which reads
+   it back, so the two cannot drift.
+2. `compile_pdf` takes `progress`, a function of a fraction. Each pass
+   runs under `Popen` and its output is read as it comes; a mark N of T
+   in pass k (from 0) is `(k + N/T) / PASSES`. The log is kept as
+   before, and a pass still stops at `TIMEOUT`.
+3. The app keeps one build's progress (`BUILDING`, as `SCANNING` keeps
+   a read) and answers `/api/print/progress`. The tab asks every 300ms
+   while its build request is open.
+4. **Build while building**: its own grey, its line, the soft fill under
+   the words, as on Scans; the words in the main text colour. Before
+   the first mark it says "Building" with no fill; then "43%". The
+   chevron goes grey with it. No card over the table while it builds.
+
+**The face.**
+
+5. Three faces, in Build's place, joined to the chevron:
+   - **Papers | Keys** when the saved job has a run, nothing is unsaved,
+     and the run is current (below). The menu: Rebuild, Save as draft.
+     Keys only if the run has a keys PDF.
+   - **Rebuild** when the title and date typed name a run, and either
+     something is unsaved or the run is not current. The menu: Last
+     Papers, Last Keys, Save as draft.
+   - **Build** when the title and date are new. The menu as Rebuild's;
+     "Last" is the run of the job as saved, if it has one.
+   The icon stays the PDF glyph. "Build PDF" becomes "Build", to stand
+   beside "Rebuild".
+6. **Current** means a build now would write the same folder. The app
+   draws the saved job again, into a scratch folder, with the run's own
+   seed and run number, writing no record and no theme, and compares
+   every file it wrote with the run's: the exercises, `main.tex`, the
+   theme and figures `.sty`, the bank's helpers, the descriptions, the
+   pictures. `manifest.toml` is left out (it carries the time it was
+   built), and so are the progress marks in `main.tex` (they print
+   nothing, and a run built before them would otherwise never be
+   current). So a fixed exercise, a roster change, a new pull of
+   choices, a moved seat or an updated theme each bring Rebuild back,
+   and a setting that changes nothing printed does not. Keys to a page
+   changes only the keys PDF, which this comparison cannot see, so the
+   manifest now records `keys_per_page`; a run built before it is
+   taken to match (principle 9). A draw that fails is not current: the
+   face says Rebuild, and pressing it says why.
+7. Asked on every load of the tab and after every save, as
+   `/api/print/fresh`; after a build the tab knows without asking.
+   Until the answer comes, the face is never the files: a stale PDF
+   must not look current for even a second. (It was Build or Rebuild
+   while asking; 37.7 makes it "Checking".)
+8. Rebuild goes through 36's question; DESIGN 36's warning outline
+   on a taken name stays until he says otherwise.
+
+**The card.** Gone while building, and gone after a clean build: the
+files are on the face. It stays for "Not built", with its reasons, and
+after a build with something to say (a gap in the header, two
+neighbours on one version, unseated students, an override for nobody,
+a record that could not be written, a file that would not open); its
+head is then "Built" alone. The "Seed N" line goes: the run's page has
+the seed.
+
+### 37.7 Checking (agreed 2026-12-06)
+
+Seen on Demo: opening the Print tab, the button said Rebuild, in 36's
+warning outline, for about a second, and then turned into Papers |
+Keys. That was 37.6's rule 7 working as written -- not the files until
+the answer comes -- but it claimed something it had not checked, in
+the other direction: that the run was out of date. On a job the size
+of MAT 106's, redrawing takes longer, and it would happen on every
+visit to the tab.
+
+1. **While the answer is being asked, the face says "Checking"**,
+   greyed and not pressable, without the warning outline. Only when
+   the files could be the answer: nothing unsaved, and the title and
+   date name a run. A new title is Build at once, and anything unsaved
+   is Build or Rebuild at once, as before.
+2. The chevron's menu meanwhile holds Save as draft alone.
+3. **A check that fails says so.** It used to be quietly treated as
+   "not current". Now the face is Rebuild, as before, and a toast
+   says the check could not be made and why; the button's tooltip
+   repeats it (principle 1).
+
+## 38. A paper that is no one's (agreed 2026-12-03)
+
+**His words:** "I have papers that were extras. Printit is forcing me to
+assign them to a student before I can save. I need a way to tell it that
+it should be assigned to no one, and just sit in Other pages."
+
+A paper printed without a name -- a spare, or any paper of a run printed
+blank -- is a row of the Papers table with no student, and Save waits
+until it has one (`unnamedReview`). An extra nobody wrote on has no one to
+have. The server's refusal already said "Match it to somebody, or set it
+aside", and there was no way to set it aside.
+
+1. **"No one" in "Whose paper is this?"**, first, above the names, and
+   only on a paper printed without a name: a printed name is somebody's.
+2. **Picked, the paper leaves the Papers table** and each of its sheets
+   goes to Other pages, described "No one's", with its picture. Save no
+   longer waits for it. Nothing is recorded for it: no result, no
+   absence.
+3. **Put back.** That Other pages row has **Put back** where Match is.
+   It returns the paper to the table as it was, without a student.
+4. **Saving.** The save stores every page of the stack, and a sheet
+   with no student is stored against nobody -- as now.
+5. **Opened again**, a paper printed without a name whose every sheet
+   an earlier save stored against nobody comes back already in Other
+   pages, with Put back. That was not possible before: Save refused a
+   stack while such a paper had no student. (A stack saved before spares
+   were rows at all also stored them against nobody, and they too come
+   back in Other pages, which is where they were.)
+6. **Not covered.** Setting one aside is not by itself something to
+   save: on a stack with nothing else to save, it is forgotten when the
+   stack is opened again, and asked about again.
+
+## 39. Any student can be a paper's owner (agreed 2026-12-03)
+
+**His words:** "Sometimes I give someone else's paper to a different
+student. Or, more commonly, someone uses one of the extras. When I try
+to change the student to the new student, they aren't available to
+select because it 'wasn't printed for them'. I need to be able to select
+any student. There can still be suggestions based on who we know it was
+printed for, but the full roster should still be available."
+
+Until now "Whose paper is this?" offered only the students the job
+printed that skill for, and the save refused anyone else ("this course
+did not print ... for that student"). That guarded against a stale page
+inventing an owner; it also refused the ordinary case of a paper handed
+to somebody else.
+
+1. **The panel offers everyone on the roster** who is still enrolled,
+   in two bands: "Printed this skill" (as before), then "Everyone else",
+   each by section then surname. Typing still puts the likely names
+   first, from either band.
+2. **The save takes any student on the roster.** Refused, with a
+   sentence: a student who is not on the roster, and a decision that
+   changes a paper's skill -- the skill is printed on the paper, and
+   changing whose it is does not change what it is.
+3. **Not reported as strange.** The save's "the print record has no
+   trace of printing" line was for the index and the record disagreeing.
+   A paper he moved to somebody on purpose is not that, and is left out
+   of it.
+4. **Unchanged.** Two papers matched to one student for one skill are
+   still flagged on both rows. The student it was printed for gets no
+   result from this paper. "Match to..." in Other pages, which puts a
+   stray sheet into a paper that is missing it, still offers the papers
+   the job printed.
+5. **One list of people.** The roster as the Scans tab offers it is the
+   one Progress already builds (`_people`), not a second copy.
+
+## 40. A spare is one-sided (agreed 2026-12-03)
+
+**His words:** "Extras (where students fill in the name and ID) need to
+always be one-sided, not two-sided."
+
+A paper prints two-sided, its skills one after another, so a spare of
+two skills put the second on the back of the first: one sheet, two
+name-and-id boxes, and it could only go to one student. Now each skill of
+a spare starts a fresh sheet, and the back of a one-page skill is blank:
+`\preparefornextstudent` after every skill of a spare, the padding a
+paper already ends with. A blank written that way has no footer, so it
+writes no line to the page index and Scans counts it as padding, as it
+does now.
+
+A skill that runs to more than one page keeps its pages together, front
+and back, as on a student's paper: only its first page has a name and an
+id. Students' papers and keys are unchanged.
+
+## 41. What never came back (agreed 2026-12-03)
+
+**His words:** "I'm missing pages. I'm trying to review all the things
+I'm missing. But reloading the scans in the scans page doesn't tell me
+what's missing from the original print job."
+
+A job's papers that never came back are rows on Scans only while the job
+is being scanned for the first time, and only until a result is saved
+for them -- usually "Did not sit it", which is what such a row arrives
+with (`_Pile`, after the stray sheet that brought up eighty-five). Opened
+again, the job card said "N already settled" and listed none of them.
+On MAT 106 on this day, 61 of the 245 papers of 12/2 are saved absent
+with no page: real absences and lost scans, and nothing on the tab told
+him which.
+
+1. **"N not back" on the job card**, a quiet chip, for the papers of
+   that job that came back in no stack: none of their sheets is in the
+   pile, and the record holds no page for them (`attempt.run_page`). A
+   paper scanned in another stack is back, so opening one stack of
+   several does not call the rest missing. Those already rows (the
+   absentees of a first-time job) are not counted again. It replaces
+   "N already settled", which counted papers in other stacks as well.
+2. **Clicked, they are rows of the Papers table**, with what was saved
+   for them, as an absentee row looks; clicked again, they go. The
+   table's bands, sorts and filters apply.
+3. **Reading, not asking.** Shown, they hold up nothing: they count
+   toward Save only once one is changed -- a paper found, matched or
+   marked -- and then it is saved as any other.
+4. **Not changed.** A first-time job still lists its absentees as
+   questions. A paper short of a page still says so on its own row.
+
+## 42. Headings without capitals (agreed 2026-12-06)
+
+**His words:** the all-caps headings "really go against my professional
+but welcoming vibe". He chose Figtree for the same reason.
+
+**What the guides say.** Current design systems (Carbon, Siemens iX,
+the WFP's) set table and section headings in sentence case: the first
+word capitalised, and names and abbreviations as always, so "Import
+choices", not "Import Choices" or "IMPORT CHOICES". Capitals read as
+shouting, and they are harder to read: every word becomes the same
+rectangle, and some screen readers spell them out as acronyms. Without
+capitals, weight, colour and size have to say "heading".
+
+**The options** were drawn on Demo (`tools/mockups/headings.js`): today's,
+and six without capitals -- A darker, B quiet, C green, D ruled, E two
+sizes, F tinted. Green text (C) and a green row (F) were out because
+green already means a sorted column. He chose **A at the larger size of
+each**: A's 13px for column headings, E's 14px for settings and menu
+headings.
+
+1. **Every heading is sentence case, semibold (600), in `--ink-2`**, a
+   step dimmer than body text, with no letter spacing.
+2. **Two sizes, by job.** A column heading labels the cells under it
+   and is the cells' size, `--t-md` (13px); the grey heading row and
+   the weight set it apart. A heading over a group -- the settings on
+   Print, a heading inside a menu, a band in the "Whose paper is this?"
+   list -- starts something, and is `--t-head`, a new token, 14px.
+3. **The same four rules as before** carry it, so every tab changes
+   at once: `table.dtable thead th` (and plain `th`), `.plabel`,
+   `.pmenu-head`, `.rematch-band`. A section band's name loses its
+   letter spacing. The overrides that existed only to undo the
+   capitals -- a row heading's, the sort button's, a heading's reset
+   button's, a banner's button's -- go.
+4. **"required" on an Update form card is a tag, not a heading**: 12px
+   semibold grey, written "Required".
+5. **The words are written in sentence case** in the code. With the
+   capitals gone, a label typed in title case would show; every
+   heading is checked on Demo, tab by tab.
+6. Light and dark both.
+
+## 43. The rail, and text that can be read (agreed 2026-12-06)
+
+**His words:** "The gray of the icons and the tab names look too muted to
+be the main options of the app." And: does the muted grey text in the
+tables meet accessibility requirements?
+
+**The standard.** WCAG 2.2 AA: text 4.5:1 against what is behind it,
+large text and icons 3:1. Text on a disabled control is exempt.
+
+**Measured on Demo, both themes:**
+
+| | dark | light |
+|---|---|---|
+| `--muted` (the SID column, band counts, the rail) on the page, a panel, the heading row | 5.1 to 6.7 | 4.8 to 5.5 |
+| `--muted` on `--surface-3`, the hover grey | 4.36 | 4.36 |
+| `--dim`, the faintest grey | 2.7 to 4.2 | 2.7 to 3.4 |
+| the Roster's guessed names (no colour of their own: the browser's placeholder grey) | 3.4 | 4.0 to 4.6 |
+| a Print row switched off (opacity .45): names; number and section | 3.7; 2.3 | |
+
+`--dim` was the colour of "Name this run", the slashes in a date, "None
+saved yet", a skill struck out on Print, "n/a" in the confidence ring,
+and the names on a row switched off.
+
+1. **The rail is `--ink-2`**, the headings' colour (10.1:1 dark): the way
+   around the app is not drawn as a side note. Hover is `--ink`; the
+   current tab stays green on its tint. Chosen from three drawn on Demo
+   (now, `--ink-2`, `--ink`): `--ink-2` reads as clearly as white and
+   leaves hover somewhere to go.
+2. **No text fainter than `--muted`.** `--dim` goes; what used it uses
+   `--muted`. There is no room between 4.5:1 and `--muted` for a third
+   grey, so something "off" says so another way -- struck through,
+   dashed, unticked -- not by being fainter.
+3. **`--muted` moves a step** so it passes on the hover grey too: dark
+   0.700 to 0.715, light 0.520 to 0.510. A difference of about 1% in
+   lightness; nothing else changes.
+4. **Every placeholder is `--muted`**, by one rule on `::placeholder`
+   (with `opacity: 1`, since Firefox fades placeholders by default).
+   The guessed names are information, and the `.guess` text elsewhere
+   was already `--muted`: the placeholders were a second copy that had
+   drifted.
+5. **A Print row switched off is not faded.** Its words are `--muted`;
+   its skill chips lose their fill and are outlined in the muted grey;
+   the tick, unticked, says the rest.
+6. **`tests/test_contrast.py` holds it**: it reads both themes' tokens
+   from `style.css`, converts them from OKLCH, and fails if `--ink`,
+   `--ink-2` or `--muted` is under 4.5:1 on any surface, if `--dim`
+   returns, if the rail or the placeholder rule changes colour, or if
+   a switched-off row is faded by opacity.
+7. Not changed: disabled buttons (exempt, and faded so they read as
+   unavailable); Seating's canvas, which has its own palette.

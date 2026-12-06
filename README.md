@@ -198,8 +198,8 @@ reason.
 | `--keys-per-page N` | keys to a page in the keys PDF: 1, 2 or 4. Overrides `[print] keys_per_page` |
 | `--open FILE` | open `students` or `keys` in this computer's PDF app once built. Repeatable |
 
-Beside `main.pdf`, a build writes the student copies and the keys as
-PDFs of their own, named after the run: `<run> students.pdf` and
+Beside `main.pdf`, a build writes the papers and the keys as
+PDFs of their own, named after the run: `<run> papers.pdf` and
 `<run> keys.pdf`. `main.pdf` is unchanged. `checkit-printit split DIR`
 makes the two from a run already built, at any `--keys-per-page`.
 

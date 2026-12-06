@@ -224,6 +224,40 @@ class TestWhatTheDocumentDeclares:
         tex = self.main_tex(extras=[Spare()])
         assert r"\setkind{spare}" in tex
 
+    def test_a_spare_is_one_sided(self):
+        """DESIGN 40: each skill of a spare on a sheet of its own, the
+        padding after every skill rather than once after the paper."""
+        import re
+
+        class Spare:
+            blank_name = True
+            name = ""
+            section = ""
+            sid = ""
+            versions = [("AD", 607), ("SU", 608)]
+
+        spare = self.main_tex(extras=[Spare()]).split(r"\setkind{spare}")[1]
+        steps = re.findall(r"\\(skillpage|preparefornextstudent)", spare)
+        assert steps == ["skillpage", "preparefornextstudent"] * 2
+
+    def test_a_student_s_paper_is_still_two_sided(self):
+        import re
+        publication = pub_mod.Publication(
+            course="TEST 101", semester="Fall", professor="Nobody",
+            title="Checkpoint", date="2026-01-01", bank_path="")
+
+        class Handout:
+            blank_name = False
+            name = "Ada"
+            section = "1"
+            sid = "111"
+            versions = [("AD", 607), ("SU", 608)]
+
+        tex = assemble_mod.main_tex(publication, [Handout()], [], None)
+        steps = re.findall(r"\\(skillpage|preparefornextstudent)",
+                           tex.split(r"\setkind{student}")[1])
+        assert steps == ["skillpage", "skillpage", "preparefornextstudent"]
+
     def test_a_key_is_a_key(self):
         tex = self.main_tex(keys={"copies": 1, "versions": [("AD", 607)]})
         assert r"\setkind{key}" in tex
@@ -295,6 +329,33 @@ def compiled(bank_dir, tmp_path_factory):
 def compiled_without_codes(bank_dir, tmp_path_factory):
     return build_and_compile(bank_dir, tmp_path_factory.mktemp("nocodes"),
                              codes=False)
+
+
+@pytest.fixture(scope="class")
+def compiled_with_a_spare(bank_dir, tmp_path_factory):
+    return build_and_compile(bank_dir, tmp_path_factory.mktemp("spare"),
+                             spares=(pub_mod.Spare(skills=("AD", "SU")),))
+
+
+@pytest.mark.skipif(not pdflatex, reason="no pdflatex")
+class TestASpareIsOneSided:
+    """DESIGN 40, in the PDF: every sheet a spare's skill starts on has
+    nothing on its back. Checked against the pages themselves, not only
+    against the index's gaps."""
+
+    def test_each_skill_starts_a_front_with_a_blank_back(
+            self, compiled_with_a_spare):
+        pdfium = pytest.importorskip("pypdfium2")
+        pdf = pdfium.PdfDocument(os.path.join(compiled_with_a_spare,
+                                              "main.pdf"))
+        index = pageindex.load(compiled_with_a_spare)
+        spare = sorted(n for n, p in index.pages.items() if p.kind == "spare")
+        assert [index.get(n).slug for n in spare] == ["AD", "SU"], (
+            "the fixture's skills are one page each; this test assumes it")
+        for n in spare:
+            assert n % 2 == 1, f"spare page {n} is on the back of a sheet"
+            back = pdf[n].get_textpage().get_text_range().strip()
+            assert not back, f"the back of spare page {n} has {back[:40]!r}"
 
 
 @pytest.mark.skipif(not pdflatex, reason="no pdflatex")

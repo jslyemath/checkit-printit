@@ -1013,7 +1013,7 @@ def _echo_split(made, note=""):
         if note:
             click.echo(f"     {note}")
         return
-    click.echo(f"     students: {made.students}")
+    click.echo(f"     papers: {made.papers}")
     if made.keys:
         per = ("one to a page" if made.per_page == 1
                else f"{made.per_page} to a page")
@@ -1043,7 +1043,7 @@ def _open_files(made, which):
               help="Keys to a page in the keys PDF.")
 @click.option("--open", "open_files", multiple=True,
               type=click.Choice(split_mod.FILES),
-              help="Open the student PDF or the keys PDF once written.")
+              help="Open the papers PDF or the keys PDF once written.")
 def split_cmd(folder, keys_per_page, open_files):
     """Make the student and keys PDFs from a built run's folder.
 
@@ -1105,7 +1105,7 @@ def split_cmd(folder, keys_per_page, open_files):
                    "publication for this build only.")
 @click.option("--open", "open_files", multiple=True,
               type=click.Choice(split_mod.FILES),
-              help="Open the student PDF or the keys PDF in this computer's "
+              help="Open the papers PDF or the keys PDF in this computer's "
                    "PDF app once it is built. Repeatable.")
 def build(pub_path, out, do_compile, seed, preview, replay, ids, codes,
           only, replace, rebuilt, keep_record, keys_per_page, open_files):

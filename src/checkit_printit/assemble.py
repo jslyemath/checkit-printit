@@ -12,6 +12,7 @@ import re
 import shutil
 
 from . import manifest
+from .compile import progress_mark
 from . import roster as roster_mod
 from . import seating as seating_mod
 from . import spatext
@@ -604,7 +605,14 @@ def main_tex(publication, handouts, extras, keys, load_helpers=False,
         out.append(f"\\setkind{{{kind}}}")
         for slug, seed in handout.versions:
             out.append(f"\\skillpage{{{slug}/{slug} v{seed}}}")
-        out.append(r"\preparefornextstudent")
+            # A spare is one-sided (DESIGN 40): each of its skills on a
+            # sheet of its own, with nothing on the back, so each can go
+            # to whoever turns up. Two-sided, a second skill was on the
+            # back of the first, and two name-and-id boxes on one sheet.
+            if kind == "spare":
+                out.append(r"\preparefornextstudent")
+        if kind != "spare":
+            out.append(r"\preparefornextstudent")
         out.append("")
 
     for handout in handouts:
@@ -629,7 +637,22 @@ def main_tex(publication, handouts, extras, keys, load_helpers=False,
         out.append("")
 
     out.append(r"\end{document}")
-    return "\n".join(out) + "\n"
+    return "\n".join(_with_marks(out)) + "\n"
+
+
+def _with_marks(lines):
+    """A mark before every skill page, numbered through the document,
+    so the app can say how far pdflatex has got (DESIGN 37.6). Added
+    once the document is whole, since only then is the total known --
+    the keys' copies are counted, not reckoned."""
+    total = sum(1 for line in lines if line.startswith("\\skillpage{"))
+    marked, n = [], 0
+    for line in lines:
+        if line.startswith("\\skillpage{"):
+            n += 1
+            marked.append(progress_mark(n, total))
+        marked.append(line)
+    return marked
 
 
 def key_versions(handouts, extras, bank):

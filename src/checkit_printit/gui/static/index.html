@@ -184,7 +184,9 @@
     <div class="pbody">
       <div class="ptable" id="p-tablearea">
         <div id="p-result" class="presult" hidden></div>
-        <div class="pcard">
+        <!-- The shared card (DESIGN 37), as the Roster's and Progress's:
+             its own border, its own scrollbars inside it. -->
+        <div class="scroller">
           <table id="p-who">
             <thead><tr id="p-head"></tr></thead>
             <tbody id="p-rows"></tbody>
@@ -217,6 +219,9 @@
                     title="Refresh responses from the form"></button>
           </div>
           <div id="p-responses" class="presponses"></div>
+          <!-- Why the last pull failed, and what is wrong with this
+               date's answers; nothing otherwise (DESIGN 37.4). -->
+          <div id="p-pullnote" class="ppullnote" hidden></div>
           <div id="pg-noans" class="pdependent">
             <div class="plabel">No-choice default</div>
             <div id="p-noans" class="ptiles pnoans"></div>
@@ -289,10 +294,13 @@
       <span class="dirty"></span>
       <button id="print-revert" type="button" class="act" hidden>Discard</button>
       <span class="psplit">
+        <!-- Build's place: Build, Rebuild, or once a build is current
+             the run's files (DESIGN 37.6). -->
+        <span id="p-face" class="pfacebox" hidden></span>
         <button id="p-build" type="button" class="primary pbuild"
                 aria-describedby="p-build-why"></button>
         <button id="p-buildmore" type="button" class="primary pchev"
-                aria-label="More: save as draft" aria-haspopup="menu"></button>
+                aria-label="More" aria-haspopup="menu"></button>
       </span>
       <span id="p-build-why" class="pvh"></span>
     </div>
@@ -711,8 +719,8 @@
           built again has to be closed first.</p>
         <div class="ptoggles" role="group" aria-label="Open after a build">
           <span class="muted">Open after a build</span>
-          <button id="pc-open-students" type="button" class="ptoggle"
-                  data-file="students">Students</button>
+          <button id="pc-open-papers" type="button" class="ptoggle"
+                  data-file="papers">Papers</button>
           <button id="pc-open-keys" type="button" class="ptoggle"
                   data-file="keys">Keys</button>
         </div>
@@ -901,8 +909,9 @@
     <div class="scan-pick">
       <label class="dropzone" id="scan-drop" for="scan-files">
         <span class="dropzone-plus" aria-hidden="true">+</span>
-        <span class="dropzone-say" id="scan-say">Drop the copier's PDFs
-          here</span>
+        <!-- The one copy of these words: `scanIdle` reads them from
+             here to put them back. -->
+        <span class="dropzone-say" id="scan-say">Drop scans here</span>
         <span id="scan-chosen" class="dropzone-chosen"></span>
       </label>
       <input id="scan-files" type="file" accept="application/pdf" multiple
@@ -1089,7 +1098,7 @@
            here uploads anything. -->
       <section id="gradebook" class="lmsbox">
         <header class="pagehead">
-          <h3>LMS Export</h3>
+          <h3>LMS export</h3>
           <button class="hint" type="button" aria-expanded="false"
                   aria-label="How this works">?</button>
           <span class="spacer"></span>

@@ -32,6 +32,7 @@ import socketserver
 import sys
 import threading
 import time
+import tomllib
 import traceback
 import urllib.parse
 import webbrowser
@@ -61,6 +62,7 @@ from .. import pageindex as pageindex_mod
 from .. import split as split_mod
 from .. import openfile
 from .. import computer as computer_mod
+from .. import compile as compile_mod
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 TOKEN_HEADER = "X-Printit-Token"
@@ -130,6 +132,25 @@ def _split_for_sort(full):
     last, first, _ = classlist_mod.split_full_name(full)
     return {"sort_last": last or "", "sort_first": first or "",
             "name_guessed": True}
+
+
+def _people(roster):
+    """Everyone still enrolled, as a table offers them to pick from:
+    `[{sid, name, section, sort_last, sort_first, name_guessed}]`, in
+    roster order. Progress's rows and the Scans tab's "Whose paper is
+    this?" (DESIGN 39) are both this list.
+
+    `_shown_sort`, not a second splitter: sorting by surname needs the
+    surname, and the browser has no splitter on purpose; without this
+    the two tabs could show one student two ways at once. Once the
+    parts are stored (DESIGN 22) it is the shown surname itself, so a
+    compound or preferred surname sorts as it is.
+    """
+    if roster is None:
+        return []
+    return [{"sid": roster_mod.key_of(s), "name": s.display,
+             "section": s.section, **_shown_sort(s)}
+            for s in roster.live()]
 
 
 def _student_json(student, index):
@@ -1478,12 +1499,27 @@ def _check_chart_matches_room(course):
             + "\n\nOpen Seats and save it to rewrite seating.toml.")
 
 
+def _write_job(course, draft, root=None):
+    """The job folder for `draft`, with the course's own name, term and
+    instructor. `root` None is the course's jobs folder; anything else
+    is somewhere temporary. Raises GuiError."""
+    identity = _course_identity(course)
+    try:
+        return printjob_mod.write_job(
+            course.name, draft,
+            course_name=identity.get("code") or identity.get("name", ""),
+            semester=identity.get("semester", ""),
+            professor=identity.get("professor", ""),
+            root=root)
+    except printjob_mod.PrintJobError as exc:
+        raise GuiError(str(exc)) from None
+
+
 def _build(course, preview, seed=None, replace=False):
     import tempfile
 
     _check_chart_matches_room(course)
     draft = printjob_mod.load_draft(course.name)
-    identity = _course_identity(course)
     # A preview writes its publication.toml somewhere temporary. It used to
     # write the real job folder's, over the one the last real build had
     # left -- from an endpoint documented as writing nothing (RV-14,
@@ -1491,27 +1527,59 @@ def _build(course, preview, seed=None, replace=False):
     # itself, so where it sits does not change what it says.
     scratch = tempfile.TemporaryDirectory() if preview else None
     try:
-        try:
-            folder = printjob_mod.write_job(
-                course.name, draft,
-                course_name=identity.get("code") or identity.get("name", ""),
-                semester=identity.get("semester", ""),
-                professor=identity.get("professor", ""),
-                root=scratch.name if scratch else None)
-        except printjob_mod.PrintJobError as exc:
-            raise GuiError(str(exc)) from None
+        folder = _write_job(course, draft, scratch.name if scratch else None)
         return _run_build(folder, preview, seed, replace)
     finally:
         if scratch is not None:
             scratch.cleanup()
 
 
+class Building:
+    """How far the build under way has got, for `/api/print/progress`
+    (DESIGN 37.6). One at a time: the tab sends one build and waits.
+
+    `fraction` is None from the start until pdflatex reaches the first
+    mark -- the tab then says "Building" with no fill -- and the whole
+    thing is let go when the build returns or fails, whichever."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._building = False
+        self._fraction = None
+
+    def start(self):
+        with self._lock:
+            self._building, self._fraction = True, None
+
+    def update(self, fraction):
+        with self._lock:
+            if self._building:
+                self._fraction = float(fraction)
+
+    def stop(self):
+        with self._lock:
+            self._building, self._fraction = False, None
+
+    def status(self):
+        with self._lock:
+            return {"building": self._building, "fraction": self._fraction}
+
+
+BUILDING = Building()
+
+
+def api_print_progress(_course, _body):
+    return BUILDING.status()
+
+
 def _run_build(folder, preview, seed, replace=False):
+    if not preview:
+        BUILDING.start()
     try:
         result = runner_mod.run(
             os.path.join(folder, "publication.toml"),
             do_compile=not preview, seed=seed, preview=preview,
-            replace=replace)
+            replace=replace, progress=None if preview else BUILDING.update)
     except assemble_mod.FolderInUse as exc:
         # Its own branch so the wording can be about this app. The tab
         # asks before replacing a run (DESIGN 36), so reaching this
@@ -1519,10 +1587,12 @@ def _run_build(folder, preview, seed, replace=False):
         # built under it since. Building again asks.
         raise GuiError(
             f"{exc} The title and date at the top of this tab are what "
-            f"name the folder; Build PDF again asks whether to replace "
-            f"it.") from None
+            f"name the folder; Rebuild asks whether to replace it.") from None
     except runner_mod.BuildError as exc:
         raise GuiError(str(exc)) from None
+    finally:
+        if not preview:
+            BUILDING.stop()
 
     report = result.report
     files, opened, open_errors = [], [], []
@@ -1595,6 +1665,13 @@ def _pull_json(outcome):
         "unconfirmed": pulled.unconfirmed,
         "outOfScope": pulled.out_of_scope,
         "superseded": pulled.superseded,
+        # By date (DESIGN 37.4): the Print tab warns about the date it
+        # imports from, which need not be the course's assessment date.
+        "problems": {
+            iso: {"unknownEmails": list(p["unknown_emails"]),
+                  "unrecognised": [{"email": e, "option": o}
+                                   for e, o in p["unrecognised"]]}
+            for iso, p in outcome.problems.items()},
     }
 
 
@@ -1697,7 +1774,105 @@ def api_print_taken(course, body):
     if not date.strip():
         return {"run": None}
     name = printjob_mod.run_name(title, date)
-    return {"run": record_mod.run_state(course.file("record"), name)}
+    state = record_mod.run_state(course.file("record"), name)
+    if state is not None:
+        # What it has to open, for the menu's "Last Papers" (DESIGN
+        # 37.6). The folder from the record, never from the page.
+        detail = record_mod.run_detail(course.file("record"), name)
+        state["files"] = _files_of(detail)
+    return {"run": state}
+
+
+def _files_of(detail):
+    folder = (detail or {}).get("output") or ""
+    return sorted(split_mod.files_in(folder)) if os.path.isdir(folder) else []
+
+
+def api_print_fresh(course, _body):
+    """Whether the saved job's run is current: whether building now would
+    write the same folder (DESIGN 37.6). `{"run", "files", "fresh"}`;
+    `run` None when the saved job has no run yet.
+
+    The saved job, not what is typed: anything unsaved is already not
+    current, and the tab knows that without asking."""
+    draft = printjob_mod.load_draft(course.name)
+    date = str(draft.get("date") or "")
+    none = {"run": None, "files": [], "fresh": False}
+    if not date.strip():
+        return none
+    name = printjob_mod.run_name(str(draft.get("title") or ""), date)
+    detail = record_mod.run_detail(course.file("record"), name)
+    if detail is None:
+        return none
+    files = _files_of(detail)
+    return {"run": name, "files": files,
+            "fresh": bool(files) and _current(course, draft, detail)}
+
+
+def _current(course, draft, detail):
+    """Draw the run again into a scratch folder, with its own seed and
+    run number, writing no record and no theme, and compare what it
+    wrote with what the run has. A draw that fails is not current: the
+    face says Rebuild, and Rebuild says why."""
+    import tempfile
+
+    folder = detail["output"]
+    if detail.get("seed") is None:
+        return False
+    with tempfile.TemporaryDirectory() as scratch:
+        try:
+            job = _write_job(course, draft, scratch)
+            out = os.path.join(scratch, "draw", os.path.basename(
+                os.path.normpath(folder)))
+            result = runner_mod.run(
+                os.path.join(job, "publication.toml"), out=out,
+                do_compile=False, seed=int(detail["seed"]),
+                install_theme=False, keep_record=False, rebuilt=True,
+                as_run=detail.get("run_no"))
+        except (GuiError, runner_mod.BuildError, assemble_mod.FolderInUse):
+            return False
+        return (_same_folder(out, folder)
+                and _same_keys_per_page(folder,
+                                        result.publication.keys_per_page))
+
+
+def _same_folder(new, old):
+    """Every file the draw wrote is in the run, byte for byte -- but for
+    the manifest, which carries the time it was built, and the progress
+    marks in `main.tex`, which print nothing (DESIGN 37.6)."""
+    for root, _dirs, names in os.walk(new):
+        for name in names:
+            rel = os.path.relpath(os.path.join(root, name), new)
+            if rel == "manifest.toml":
+                continue
+            theirs = os.path.join(old, rel)
+            if not os.path.isfile(theirs):
+                return False
+            with open(os.path.join(new, rel), "rb") as f:
+                a = f.read()
+            with open(theirs, "rb") as f:
+                b = f.read()
+            if rel == "main.tex":
+                a, b = _unmarked(a), _unmarked(b)
+            if a != b:
+                return False
+    return True
+
+
+def _unmarked(data):
+    return [line for line in data.decode("utf-8", "replace").splitlines()
+            if not compile_mod.is_progress_mark(line)]
+
+
+def _same_keys_per_page(folder, wanted):
+    """The run's keys to a page, from its manifest; a manifest from
+    before it was kept is taken to match (principle 9)."""
+    try:
+        with open(os.path.join(folder, "manifest.toml"), "rb") as f:
+            run = tomllib.load(f).get("run", {})
+    except (OSError, tomllib.TOMLDecodeError):
+        return False
+    return "keys_per_page" not in run or int(run["keys_per_page"]) == int(wanted)
 
 
 def _open_after_build(out):
@@ -1994,6 +2169,9 @@ class Scanning:
         #: Kept across reads for the same reason `sheets` is: adding
         #: a second stack must not forget the first.
         self.corrections = {}
+        #: `{(scan file, page)}` an earlier save stored against nobody
+        #: (`record.scan_dismissed`, DESIGN 38). Kept like `corrections`.
+        self.dismissed = set()
 
     def status(self):
         return {"running": self.running, "done": self.done,
@@ -2026,18 +2204,22 @@ class Scanning:
         try:
             sections = {s.sid: (s.section or "")
                         for s in (course.roster() or []) if s.sid}
+            # Whom a paper can be matched to: anyone enrolled (DESIGN 39).
+            people = _people(course.roster())
         except (OSError, ValueError):
-            sections = {}
+            sections, people = {}, []
 
         # What he decided about these pages last time, by page. Read
         # before the thread starts, because it is a few small queries
         # and doing them here keeps the thread to one job.
-        fixed = {}
+        fixed, nobody = {}, set()
         for one in paths:
             name = os.path.basename(one)
             for page, what in record_mod.scan_corrections(
                     record_path, name).items():
                 fixed[(name, page)] = what
+            nobody |= {(name, page) for page in
+                       record_mod.scan_dismissed(record_path, name)}
 
         def run():
             try:
@@ -2069,9 +2251,13 @@ class Scanning:
                     key: what for key, what in self.corrections.items()
                     if key[0] not in again}
                 self.corrections.update(fixed)
+                self.dismissed = {key for key in self.dismissed
+                                  if key[0] not in again} | nobody
                 self.result = _batch_json(
                     scans_mod.Batch(sheets=self.sheets),
-                    record_path, sections, self.corrections)
+                    record_path, sections, self.corrections,
+                    dismissed=self.dismissed)
+                self.result["roster"] = people
             except (scans_mod.ScanError, OSError) as exc:
                 self.error = str(exc)
             except Exception as exc:                      # noqa: BLE001
@@ -2111,6 +2297,37 @@ def _file_order(known, paths):
     return names
 
 
+def _whose(sheets, entry, corrections):
+    """Whose paper this is: `(sid, kept, by_id)`.
+
+    His match at an earlier save first, then the id printed on the
+    paper, then the id read from the grid. `kept` is that match, or
+    None; `by_id` is the grid's reading, or "".
+
+    **One copy, asked by the row and by `_Pile`.** Until 2026-12-04 the
+    pile asked the printed id alone, and a spare has none: a spare he
+    had matched and saved, read again, was not marked as graded before,
+    and its job counted as scanned for the first time.
+    """
+    corrections = corrections or {}
+    # The paper's own reading of its owner: the grid on a paper printed
+    # blank, where `read_sid` carries the writing when it was clear
+    # enough to be sure of.
+    by_id = next((s.read_sid for s in sheets if s.read_sid), "")
+    # What he said about this page last time, if it has been through
+    # here before. His choice beats both readings: it is the only one
+    # of the three that is a judgement rather than a measurement, and a
+    # second read of the same sheet knows nothing he did not know when
+    # he made it.
+    kept = next(
+        (corrections.get((os.path.basename(s.source), s.scan_page))
+         for s in sheets
+         if corrections.get((os.path.basename(s.source), s.scan_page))),
+        None)
+    sid = (kept[1] if kept else "") or entry.sid or by_id
+    return sid, kept, by_id
+
+
 class _Pile:
     """What the record already knows about the papers in this stack.
 
@@ -2134,7 +2351,7 @@ class _Pile:
     absent is asking him to agree with something nobody doubts.
     """
 
-    def __init__(self, batch, record_path):
+    def __init__(self, batch, record_path, corrections=None):
         self.batch = batch
         #: run number -> that run's `run_id` in the record.
         self.run_id = {}
@@ -2144,6 +2361,9 @@ class _Pile:
                 self.run_id[sheet.run_no] = (row or {}).get("run_id", "")
         self._already = record_mod.recorded_in(record_path,
                                                self.run_id.values())
+        #: Papers saved with a page: back, in this stack or another.
+        self._scanned = record_mod.scanned_in(record_path,
+                                              self.run_id.values())
 
         #: Runs with at least one paper in this pile the record has no
         #: result for. Those are the runs whose absentees mean
@@ -2158,7 +2378,9 @@ class _Pile:
             entry = sheet.entry
             if entry is None or not entry.gradable:
                 continue
-            if self.recorded(sheet.run_no, entry.sid, entry.slug):
+            # His match first: a spare has no printed id (`_whose`).
+            sid = _whose([sheet], entry, corrections)[0]
+            if self.recorded(sheet.run_no, sid, entry.slug):
                 self.rescanned.add((sheet.run_no, sheet.run_page))
             else:
                 self.first_time.add(sheet.run_no)
@@ -2190,6 +2412,35 @@ class _Pile:
                         and not self.recorded(run_no,
                                               index.get(page).sid,
                                               index.get(page).slug))]
+            if keep:
+                out[run_no] = keep
+        return out
+
+    def not_back(self, resolve):
+        """`{run: [first pages]}` of papers that came back in no stack
+        (DESIGN 41): none of their sheets is here, and the record holds
+        no page for them -- most were saved as absent. Those `missing`
+        already makes rows of are not repeated, and a paper with no
+        student on it (a spare, a blank-name run) cannot be looked up
+        and is left out.
+
+        What a job opened again used to hide behind "already settled".
+        """
+        shown = self.missing(resolve)
+        out = {}
+        for run_no, pages in _papers_gone(self.batch, resolve).items():
+            index = resolve(run_no)
+            if index is None:
+                continue
+            run_id = self.run_id.get(run_no, "")
+            keep = []
+            for page in pages:
+                entry = index.get(page)
+                if (entry is None or not entry.sid
+                        or page in shown.get(run_no, ())
+                        or (run_id, entry.sid, entry.slug) in self._scanned):
+                    continue
+                keep.append(page)
             if keep:
                 out[run_no] = keep
         return out
@@ -2283,7 +2534,8 @@ def _papers_gone(batch, resolve):
     return out
 
 
-def _batch_json(batch, record_path, sections=None, corrections=None):
+def _batch_json(batch, record_path, sections=None, corrections=None,
+                dismissed=None):
     """The batch as the page wants it.
 
     Names are resolved here rather than in `scans`: the reader deals
@@ -2297,8 +2549,9 @@ def _batch_json(batch, record_path, sections=None, corrections=None):
     batch, by_hand = _restore_hand_matches(batch, record_path, corrections)
     resolve = scans_mod.index_reader(record_path)
     names = record_mod.names_printed(record_path)
-    pile = _Pile(batch, record_path)
+    pile = _Pile(batch, record_path, corrections)
     held = pile.held_back(resolve)
+    not_back = pile.not_back(resolve)
 
     counts = {}
     for sheet in batch.sheets:
@@ -2324,6 +2577,9 @@ def _batch_json(batch, record_path, sections=None, corrections=None):
             # Absentees the filter held back, so a run short of papers
             # still says so without putting the rows in the table.
             "settled": held.get(run_no, 0),
+            # Of the job's papers, those that came back in no stack;
+            # the chip that shows them as rows (DESIGN 41).
+            "notBack": len(not_back.get(run_no, ())),
         })
 
     sheets = []
@@ -2393,6 +2649,7 @@ def _batch_json(batch, record_path, sections=None, corrections=None):
                                    sections or {},
                                    corrections=corrections,
                                    by_hand=by_hand,
+                                   dismissed=dismissed,
                                    pile=pile,
                                    titles={r["no"]: r["title"]
                                            for r in runs},
@@ -2709,7 +2966,7 @@ def _least_sure(reads):
 
 def _review_rows(batch, record_path, names, sections=None,
                  corrections=None, pile=None, titles=None, dates=None,
-                 by_hand=None):
+                 by_hand=None, dismissed=None):
     """One row per paper: what it is, what was read, what to crop.
 
     Papers that never came back are rows too, with no crop -- but
@@ -2726,7 +2983,7 @@ def _review_rows(batch, record_path, names, sections=None,
     """
     resolve = scans_mod.index_reader(record_path)
     if pile is None:
-        pile = _Pile(batch, record_path)
+        pile = _Pile(batch, record_path, corrections)
     if not titles:
         titles = {}
         dates = {}
@@ -2745,17 +3002,22 @@ def _review_rows(batch, record_path, names, sections=None,
     # Sheets an earlier save matched by hand, put back in their papers
     # by `_restore_hand_matches`, with the status each was read with.
     by_hand = by_hand or {}
+    # Sheets an earlier save stored against nobody (DESIGN 38).
+    dismissed = dismissed or set()
 
     def found_at(s):
         """Where a sheet is, for the viewer. One matched by hand says so,
         and carries its picture and how it was read, so that unmatching
-        it can put it back in Other pages as it was (DESIGN 31.6)."""
+        it can put it back in Other pages as it was (DESIGN 31.6). A
+        sheet of a paper printed without a name carries its picture too:
+        set aside as no one's, it goes to Other pages (DESIGN 38)."""
         key = (os.path.basename(s.source), s.scan_page)
         at = {"file": key[0], "page": key[1]}
+        look = lambda: _as_jpeg(s.cuts["page"]) if "page" in s.cuts else ""
         if key in by_hand:
-            at.update(byHand=True, status=by_hand[key],
-                      look=(_as_jpeg(s.cuts["page"])
-                            if "page" in s.cuts else ""))
+            at.update(byHand=True, status=by_hand[key], look=look())
+        elif s.entry is not None and not s.entry.owned:
+            at["look"] = look()
         return at
 
     # By paper, not by sheet: the same sheet arrives twice often
@@ -2812,19 +3074,9 @@ def _review_rows(batch, record_path, names, sections=None,
         # it, which `byId` has the view ring in warning yellow: those
         # are the only rows where the handwriting is the only check
         # there is.
-        by_id = next((s.read_sid for s in anyof if s.read_sid), "")
-        # What he said about this page last time, if it has been
-        # through here before. His choice beats both readings: it is
-        # the only one of the three that is a judgement rather than a
-        # measurement, and a second read of the same sheet knows
-        # nothing he did not know when he made it.
-        kept = next(
-            ((corrections or {}).get(
-                (os.path.basename(s.source), s.scan_page))
-             for s in anyof
-             if (corrections or {}).get(
-                 (os.path.basename(s.source), s.scan_page))), None)
-        sid = (kept[1] if kept else "") or entry.sid or by_id
+        # His match at an earlier save, then the printed id, then the
+        # grid: `_whose`, the one copy, which the pile asks too.
+        sid, kept, by_id = _whose(anyof, entry, corrections)
         # Restored means "he chose this, and this read would not have"
         # -- so it is compared against what the read *did* work out,
         # not against the index alone. On a run printed without names
@@ -2940,6 +3192,13 @@ def _review_rows(batch, record_path, names, sections=None,
             # and the name crop for him to read, and `save` refuses
             # it until a student is chosen.
             "unowned": not entry.owned,
+            # And set aside as no one's at an earlier save: every sheet
+            # here was stored against nobody, which Save allowed for
+            # such a paper only when he said so (DESIGN 38). The page
+            # puts it straight in Other pages.
+            "aside": (not entry.owned and all(
+                (os.path.basename(s.source), s.scan_page) in dismissed
+                for s in sheets)),
             "outcome": SUGGESTS.get(agreed, ""),
             "recorded": recorded(run_no, sid, entry.slug),
             # Which assessment this paper came from. The run number is
@@ -2961,50 +3220,60 @@ def _review_rows(batch, record_path, names, sections=None,
             "rescan": any(pile.is_rescan(run_no, p) for p in arrived),
         })
 
+    def absentee(run_no, page, index):
+        entry = index.get(page)
+        return {
+            "id": f"{run_no}-{page}",
+            "run": run_no, "page": page,
+            "assessment": titles.get(run_no, ""),
+            "date": dates.get(run_no, ""),
+            "rescan": False,
+            "sid": entry.sid, "name": names.get(entry.sid, ""),
+        # Sorting by surname wants the surname, and the browser
+        # has no splitter on purpose -- see `_sort_names`. The
+        # same guess the roster sorts on, so the two tabs put one
+        # student in the same place.
+        **_split_for_sort(names.get(entry.sid, "")),
+            "section": (sections or {}).get(entry.sid, ""),
+            "skill": entry.slug, "scanned": False, "crops": [],
+            "shots": [], "nameCrop": "", "at": [],
+            # One row for the paper, however many sheets it ran to;
+            # a sheet matched by hand fills one of these (DESIGN 31).
+            "pages": [{"n": k + 1, "runPage": p, "at": []}
+                      for k, p in enumerate(
+                          index.pages_of_paper(page) or [page])],
+            "lost": [k + 1 for k in range(
+                len(index.pages_of_paper(page) or [page]))],
+            "look": "",
+            "read": "", "reads": [], "ink": 0, "beside": 0,
+            # Nothing was read, so there is nothing to be sure
+            # about. The row is not a guess -- the record knows
+            # the paper never came back -- so it shows no dial
+            # rather than a dial reading zero.
+            "sure": None,
+            # Not a question. The record already knows no paper
+            # came back; asking him to confirm it is asking him
+            # to agree with something nobody doubts. He can
+            # still change it -- a sheet can turn up late, or be
+            # in his hand right now.
+            "outcome": "absent",
+            "recorded": recorded(run_no, entry.sid, entry.slug),
+        }
+
     # `pile.missing`, not `batch.missing`. See `_Pile`: a run being
     # re-scanned contributes no absentee rows, and a paper already
     # answered for is not asked about again.
     for run_no, pages in pile.missing(resolve).items():
         index = resolve(run_no)
         for page in pages:
-            entry = index.get(page)
-            rows.append({
-                "id": f"{run_no}-{page}",
-                "run": run_no, "page": page,
-                "assessment": titles.get(run_no, ""),
-                "date": dates.get(run_no, ""),
-                "rescan": False,
-                "sid": entry.sid, "name": names.get(entry.sid, ""),
-            # Sorting by surname wants the surname, and the browser
-            # has no splitter on purpose -- see `_sort_names`. The
-            # same guess the roster sorts on, so the two tabs put one
-            # student in the same place.
-            **_split_for_sort(names.get(entry.sid, "")),
-                "section": (sections or {}).get(entry.sid, ""),
-                "skill": entry.slug, "scanned": False, "crops": [],
-                "shots": [], "nameCrop": "", "at": [],
-                # One row for the paper, however many sheets it ran to;
-                # a sheet matched by hand fills one of these (DESIGN 31).
-                "pages": [{"n": k + 1, "runPage": p, "at": []}
-                          for k, p in enumerate(
-                              index.pages_of_paper(page) or [page])],
-                "lost": [k + 1 for k in range(
-                    len(index.pages_of_paper(page) or [page]))],
-                "look": "",
-                "read": "", "reads": [], "ink": 0, "beside": 0,
-                # Nothing was read, so there is nothing to be sure
-                # about. The row is not a guess -- the record knows
-                # the paper never came back -- so it shows no dial
-                # rather than a dial reading zero.
-                "sure": None,
-                # Not a question. The record already knows no paper
-                # came back; asking him to confirm it is asking him
-                # to agree with something nobody doubts. He can
-                # still change it -- a sheet can turn up late, or be
-                # in his hand right now.
-                "outcome": "absent",
-                "recorded": recorded(run_no, entry.sid, entry.slug),
-            })
+            rows.append(absentee(run_no, page, index))
+
+    # And the papers that came back in no stack, which the page shows
+    # only when he asks, by the job card's "not back" (DESIGN 41).
+    for run_no, pages in pile.not_back(resolve).items():
+        index = resolve(run_no)
+        for page in pages:
+            rows.append({**absentee(run_no, page, index), "notBack": True})
 
     # By student, then skill: a student's papers belong together, and
     # the instructor works down a class list.
@@ -3138,31 +3407,39 @@ def api_scan_save(course, body):
 
     path = course.file("record")
 
-    # What the course actually handed out. A decision may say whose
-    # paper something is -- that is what a re-match is -- but only
-    # where this says the student was given that skill in that run.
-    # The browser offers the same list; this is the half that cannot
-    # be got round by a stale page.
-    printed = record_mod.printed_pairs(path)
+    # Whom a decision may say a paper belongs to: anyone on the roster
+    # (DESIGN 39). A paper is handed to somebody else, or an extra is,
+    # often enough that "only whoever it was printed for" refused the
+    # ordinary case. Dropped students too: they may have sat it first.
+    # This is the half that a stale page cannot get round.
+    on_roster = {roster_mod.key_of(s) for s in (course.roster() or [])}
+    on_roster.discard("")
+    # Papers he moved to somebody on purpose, which the save's report of
+    # papers nobody printed leaves out: that report is for the index and
+    # the record disagreeing.
+    moved = set()
 
     def owner(said, row):
         """The student to record against, or a refusal.
 
         `row` is the server's own idea of the paper. When the page
         agrees, nothing is being claimed and the server's own answer
-        stands. When it differs, the pair has to be one that was
-        printed.
+        stands. When it differs, the student has to be on the roster,
+        and the paper is still the skill printed on it.
         """
         sid, slug = said["sid"], said["skill"]
         if not sid or (sid == row.get("sid") and slug == row.get("skill")):
             return row.get("sid"), row.get("skill")
-        run = record_mod.run_by_no(path, said["run"] or row.get("run"))
-        if run is None or (run["run_id"], sid, slug) not in printed:
+        if slug and slug != row.get("skill"):
             raise GuiError(
-                f"this course did not print {slug or 'that skill'} for "
-                f"that student in that job, so a paper cannot be "
-                f"matched to them. Nothing was saved.")
-        return sid, slug
+                f"a {row.get('skill')} paper cannot be recorded as "
+                f"{slug}: the skill is printed on it. Nothing was saved.")
+        if sid not in on_roster:
+            raise GuiError(
+                f"{sid} is not on this course's roster, so a paper "
+                f"cannot be matched to them. Nothing was saved.")
+        moved.add((sid, row.get("skill")))
+        return sid, row.get("skill")
 
     # Every sheet of the stack by where it is, for the sheets matched
     # by hand, which have no page in the job to be found by.
@@ -3238,7 +3515,7 @@ def api_scan_save(course, body):
             # student would be a mark belonging to the whole class.
             raise GuiError(
                 f"a {row['skill']} paper has no student yet. Match it "
-                "to somebody, or set it aside. Nothing was saved.")
+                "to somebody, or to No one. Nothing was saved.")
         run = record_mod.run_by_no(path, row["run"])
         if run is None:
             # The code named a run this course does not have. The
@@ -3288,7 +3565,8 @@ def api_scan_save(course, body):
         # record never printed means the two disagree, and that is
         # worth a line on screen even though the decision was kept.
         "unprinted": [{"sid": sid, "skill": slug}
-                      for _, sid, slug in unknown],
+                      for _, sid, slug in unknown
+                      if (sid, slug) not in moved],
         "noRun": sorted(no_run),
         "runs": sorted({r["run_id"] for r in rows}),
     }
@@ -3425,19 +3703,7 @@ def api_progress(course, _body):
 
     # Live students only, in roster order: a grid is read down a
     # class list, and somebody who has left is not on it.
-    people = course.roster()
-    # `_split_for_sort` as well, the same call `_review_rows` makes --
-    # not a second splitter. Sorting by surname needs the surname, and
-    # the browser has no splitter on purpose; without this the grid
-    # could not offer the Roster's name order at all, and the two tabs
-    # could show one student two ways at once.
-    #
-    # And `_shown_sort` once the parts are stored (DESIGN 22): the shown
-    # surname itself, so a compound or preferred surname sorts as it is
-    # rather than as the splitter's last word of it.
-    students = [{"sid": roster_mod.key_of(s), "name": s.display,
-                 "section": s.section, **_shown_sort(s)}
-                for s in people.live()]
+    students = _people(course.roster())
 
     return {
         "hasBank": bank is not None,
@@ -4350,6 +4616,8 @@ ROUTES = {
     "/api/print/draft/open": api_print_draft_open,
     "/api/print/preview": api_print_preview,
     "/api/print/build": api_print_build,
+    "/api/print/progress": api_print_progress,
+    "/api/print/fresh": api_print_fresh,
     "/api/print/taken": api_print_taken,
     "/api/run/open": api_run_open,
     "/api/computer": api_computer,

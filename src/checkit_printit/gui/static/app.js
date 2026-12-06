@@ -1360,7 +1360,7 @@ function show(id) {
     // dropdown listed only what had been pulled, and on 2026-12-02 the
     // day's 25 answers were on the form and not in it.
     if (id === "print") loadPrint().then(() => {
-      if (printState && printState.hasForm) pullResponses(true);
+      if (printState && printState.hasForm) pullResponses();
     });
     if (id === "setup") loadSetup();
     if (id === "scans") scanSetup();
@@ -3427,7 +3427,7 @@ function renderWording(parts) {
     if (part.required) {
       const tag = document.createElement("span");
       tag.className = "fkind";
-      tag.textContent = "required";
+      tag.textContent = "Required";
       tag.title = part.note;
       cardEl.insertBefore(tag, cardEl.firstChild);
     }
@@ -4012,8 +4012,13 @@ function scanLoaded(status) {
   document.getElementById("scan-chosen").textContent = "";
 }
 
+/* The idle words, as the page first drew them. Read once, before
+ * anything has changed them, so the HTML is their only copy -- there
+ * used to be a second here, and the two could drift. */
+const scanSayIdle = document.getElementById("scan-say").textContent.trim();
+
 function scanIdle() {
-  scanState("", "Drop the copier's PDFs here", 0);
+  scanState("", scanSayIdle, 0);
   document.getElementById("scan-chosen").textContent = "";
 }
 
@@ -4291,6 +4296,38 @@ function paperParts(own, { overridden, importing, defaults, every, exclude }) {
   return out;
 }
 
+/* Whether the Print table shows Individual (DESIGN 37), given whether
+   choices are imported and each paper's `paperParts`. With an import,
+   always: an answer of "none" is worth seeing. Without one, only while
+   some paper has skills of its own -- set by hand, or a spare's --
+   because hiding that part would hide something that prints. */
+function showsIndividual(importing, papers) {
+  return Boolean(importing)
+    || papers.some(parts => parts.some(p => p.kind !== "all" && p.kind !== "excl"));
+}
+
+/* What stands in Build's place (DESIGN 37.5 to 37.7). `saved` is the
+   answer about the saved job's run -- `{run, files, fresh}`, or
+   `{run: null, failed}` when it could not be had -- or null while it
+   is being asked; `taken` whether the title and date typed name a
+   run, or null until the server has said. The files only when nothing is unsaved and the run is current,
+   so a stale PDF never looks like this build's. "Checking" while the
+   files could be the answer and it has not come, so a current run is
+   not called stale either. Otherwise Rebuild for a name that is a
+   run's, Build for a new one, and the saved run's files as `last`,
+   for the menu. */
+function printFace({ dirty, taken, saved }) {
+  if (!dirty && taken !== false && saved === null) {
+    return { face: "checking", run: null, files: [], last: null };
+  }
+  const files = saved && saved.run ? saved.files || [] : [];
+  if (!dirty && saved && saved.fresh && files.length) {
+    return { face: "files", run: saved.run, files, last: null };
+  }
+  return { face: taken ? "rebuild" : "build", run: null, files: [],
+           last: files.length ? { run: saved.run, files } : null };
+}
+
 /* --- end pure --- */
 
 /* The review grid.
@@ -4306,6 +4343,14 @@ function paperParts(own, { overridden, importing, defaults, every, exclude }) {
  * through rather than worked through.
  */
 let reviewRows = [];
+//: Jobs whose papers that came back in no stack are shown as rows,
+//: by run number (DESIGN 41). Hidden until the job card is clicked.
+let notBackShown = new Set();
+//: A row the save is about. One that never came back is there to be
+//: read, and holds nothing up until he changes it (DESIGN 41).
+const inPlay = (r) => !r.notBack || r.touched;
+//: A row the table draws.
+const rowShown = (r) => !r.notBack || notBackShown.has(r.run);
 let reviewOutcomes = [];
 
 
@@ -4415,7 +4460,7 @@ function countReview() {
  * last save (DESIGN 31). The mark may be the one already saved, and
  * the sheet still has to be written. */
 function unsavedReview() {
-  return reviewRows.filter(r => r.outcome
+  return reviewRows.filter(r => inPlay(r) && r.outcome
     && (r.outcome !== r.saved || r.pagesMoved));
 }
 
@@ -4424,7 +4469,7 @@ function unsavedReview() {
 //: afterwards as a run where those students did not sit it, and
 //: there is nothing in the record to say otherwise.
 function undecidedReview() {
-  return reviewRows.filter(r => !r.outcome);
+  return reviewRows.filter(r => inPlay(r) && !r.outcome);
 }
 
 //: Papers printed without a name that nobody has claimed yet. Like
@@ -4432,7 +4477,7 @@ function undecidedReview() {
 //: record them against, and a row with no student is a mark
 //: belonging to the whole class.
 function unnamedReview() {
-  return reviewRows.filter(r => r.unowned && !r.sid);
+  return reviewRows.filter(r => inPlay(r) && r.unowned && !r.sid);
 }
 
 function refreshScansDirty() {
@@ -4612,8 +4657,9 @@ const matchedTable = makeTable({
   resetTitle: "Back to least sure first, then section and surname.",
   bands: true,
   noun: "paper",
-  before: () => { buildRematchPool(reviewRows); markClashes(reviewRows); },
-  rows: () => reviewRows,
+  before: () => { buildRematchPool(reviewRows);
+                   markClashes(reviewRows.filter(r => !r.notBack)); },
+  rows: () => reviewRows.filter(rowShown),
   // Not `review-row`: that class is `display: grid`, written for the
   // card this table replaced, and on a `<tr>` it collapses every cell
   // to a few pixels. `setOutcome` looks rows up by this one now.
@@ -4968,25 +5014,40 @@ function closeRematch() {
  * whatever he types -- the field is the reader, and he is looking at
  * the picture while he types into it.
  */
-function rematchChoices(row, typed) {
+function rematchChoices(row, typed, anyone = false) {
   const sameSkill = (rematchPool[row.skill] || []);
+  // `anyone`: the rest of the roster as well, after them (DESIGN 39). A
+  // paper is handed to somebody else, or an extra is, and they were
+  // printed nothing. "Match to..." leaves it off: it fills a paper the
+  // job printed.
+  const printed = new Set(sameSkill.map(w => w.sid));
+  const everyone = anyone ? rematchRoster.filter(w => !printed.has(w.sid)) : [];
   const q = typed.trim().toLowerCase();
-  if (!q) return { likely: [], rest: sameSkill };
-  const starts = [], holds = [], rest = [];
-  for (const who of sameSkill) {
+  if (!q) return { likely: [], rest: sameSkill, others: everyone };
+  const starts = [], holds = [], rest = [], others = [];
+  for (const who of [...sameSkill, ...everyone]) {
     const hay = `${who.name} ${who.sid}`.toLowerCase();
     if (hay.startsWith(q) || (who.sort_last || "").toLowerCase().startsWith(q))
       starts.push(who);
     else if (hay.includes(q)) holds.push(who);
-    else rest.push(who);
+    else (printed.has(who.sid) ? rest : others).push(who);
   }
-  return { likely: starts.concat(holds), rest };
+  return { likely: starts.concat(holds), rest, others };
 }
 
 //: skill -> everybody the job gave that skill to, in roster order.
 //: Built from the review rows themselves, because those are exactly
 //: the papers the job printed.
 let rematchPool = {};
+//: Everyone enrolled, from the read: whom a paper can be matched to
+//: (DESIGN 39). The same list Progress has (`_people`).
+let rematchRoster = [];
+
+// By surname inside section, which is the order he reads a class list
+// in -- and the same order the Roster opens on.
+const byClassList = (a, b) =>
+  (a.section || "").localeCompare(b.section || "", undefined, { numeric: true })
+  || (a.sort_last || a.name).localeCompare(b.sort_last || b.name);
 
 function buildRematchPool(rows) {
   const pool = {};
@@ -4998,20 +5059,27 @@ function buildRematchPool(rows) {
       section: row.section,
     });
   }
-  for (const skill of Object.keys(pool)) {
-    // By surname inside section, which is the order he reads a class
-    // list in -- and the same order the Roster opens on.
-    pool[skill].sort((a, b) =>
-      (a.section || "").localeCompare(b.section || "", undefined, { numeric: true })
-      || (a.sort_last || a.name).localeCompare(b.sort_last || b.name));
-  }
+  for (const skill of Object.keys(pool)) pool[skill].sort(byClassList);
   rematchPool = pool;
 }
 
 function fillRematch(row, typed) {
   const list = document.getElementById("rematch-list");
   list.textContent = "";
-  const { likely, rest } = rematchChoices(row, typed);
+  const { likely, rest, others } = rematchChoices(row, typed, true);
+  // An extra nobody wrote on has no one to have (DESIGN 38). Only on a
+  // paper printed without a name: a printed name is somebody's.
+  if (row.unowned) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "rematch-pick";
+    const sec = document.createElement("span");
+    sec.className = "muted";
+    sec.textContent = "Other pages";
+    b.append(document.createTextNode("No one"), sec);
+    b.onclick = () => { closeRematch(); setAside(row); };
+    list.appendChild(b);
+  }
   const add = (who) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -5034,11 +5102,10 @@ function fillRematch(row, typed) {
     list.appendChild(h);
   };
   if (likely.length) { band("Likely"); likely.forEach(add); }
-  if (rest.length) {
-    band(likely.length ? "Everyone else" : "Everyone who took this");
-    rest.forEach(add);
-  }
-  if (!likely.length && !rest.length) band("Nobody here took this skill");
+  if (rest.length) { band("Printed this skill"); rest.forEach(add); }
+  if (others.length) { band("Everyone else"); others.forEach(add); }
+  if (!likely.length && !rest.length && !others.length)
+    band("Nobody on the roster");
 }
 
 /* The re-match itself, which is a pending change like any other.
@@ -5061,6 +5128,34 @@ function applyRematch(id, who) {
   row.rematched = true;
   row.touched = true;
   closeRematch();
+  refreshScansDirty();
+}
+
+/* A paper printed without a name that is no one's (DESIGN 38): off the
+   Papers table, each of its sheets into Other pages with its picture.
+   Nothing is recorded for it, so Save stops waiting for it. The rows
+   keep the paper, for Put back. */
+function setAside(row) {
+  reviewRows = reviewRows.filter(r => r !== row);
+  for (const page of rowPages(row)) {
+    for (const a of page.at || []) {
+      unplacedRows.push({ file: a.file, at: a.page, status: "aside",
+                          code: "", reason: "", look: a.look || "",
+                          aside: row });
+    }
+  }
+  renderMatched();
+  renderUnplaced();
+  refreshScansDirty();
+}
+
+/* Back to the Papers table as it was, without a student. */
+function putBack(row) {
+  unplacedRows = unplacedRows.filter(r => r.aside !== row);
+  reviewRows.push(row);
+  document.getElementById("scan-review").hidden = false;
+  renderMatched();
+  renderUnplaced();
   refreshScansDirty();
 }
 
@@ -5118,6 +5213,7 @@ const SCAN_SAID = {
   foreign: "A code from something else",
   "unknown-run": "Names a job this course has not got",
   "unknown-page": "Names a page that job does not have",
+  aside: "No one's",
 };
 
 function scanSaid(status) {
@@ -5150,6 +5246,14 @@ function unplacedMatch(row) {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "btn small";
+  // A sheet of a paper set aside placed itself by its code, so it is
+  // not matched by hand: it goes back as the paper it is (DESIGN 38).
+  if (row.aside) {
+    b.textContent = "Put back";
+    b.title = "Back to Papers, to say whose it is";
+    b.onclick = () => putBack(row.aside);
+    return b;
+  }
   b.textContent = "Match to…";
   b.onclick = () => openMatchTo(row);
   return b;
@@ -5658,15 +5762,18 @@ function renderReview(data) {
      `outcome` is the suggestion, so a paper already recorded as
      something else keeps its old answer visible as "not saved"
      until he looks. */
+  rematchRoster = [...(data.roster || [])].sort(byClassList);
   reviewRows = (data.review || []).map(
     r => ({ ...r,
             touched: false,
             saved: r.recorded || "",
             outcome: r.recorded || r.outcome }));
+  // Set aside as no one's at an earlier save (DESIGN 38).
+  for (const row of reviewRows.filter(r => r.aside)) setAside(row);
   document.getElementById("review-unsaved").hidden = true;
   reviewOutcomes = data.outcomes || [];
   const box = document.getElementById("scan-review");
-  box.hidden = !reviewRows.length;
+  box.hidden = !reviewRows.some(rowShown);
   if (!reviewRows.length) return;
 
   /* Every paper arrives with a decision already in it: the reader's
@@ -5734,9 +5841,14 @@ function watchChipFit() {
  * something that wants a person. A re-scan wants nobody: it is the
  * explanation for the other numbers being small, so it gets the same
  * shape and a quiet colour. Same badge, not the same alarm. */
-function scanChip(n, what, glyph, tone) {
-  const chip = document.createElement("span");
+function scanChip(n, what, glyph, tone, onclick) {
+  // A button when it does something: "not back" shows its rows.
+  const chip = document.createElement(onclick ? "button" : "span");
   chip.className = tone === "calm" ? "jobchip jobchip-calm" : "jobchip";
+  if (onclick) {
+    chip.type = "button";
+    chip.onclick = () => onclick(chip);
+  }
   chip.appendChild(icon(glyph));
   // Two spans, because the word goes and the number stays. A glyph
   // alone says which problem; it does not say how much of it.
@@ -5800,6 +5912,7 @@ function renderScan(data) {
 
   unplacedRows = data.unplaced || [];
   renderUnplaced();
+  notBackShown = new Set();
 
   const jobs = document.getElementById("scan-jobs");
   jobs.textContent = "";
@@ -5814,13 +5927,6 @@ function renderScan(data) {
     const count = jobCounts(data, run);
     const facts = [[`${count.matched} matched`, false]];
     if (alone && pile.blank) facts.push([`${pile.blank} blank`, true]);
-    /* Papers of this job already graded and settled, whose absentees
-       the server held back rather than listing. A plain fact, not a
-       chip: there is no work in it, and the reason it is here at all
-       is that a filter which silently drops rows is how a real
-       shortage would go unnoticed. */
-    if (run.settled)
-      facts.push([`${run.settled} already settled`, true]);
     const chips = [];
     /* Re-scans first. It is the reason the other numbers on this card
        are small, so reading it after them is reading them without
@@ -5829,6 +5935,26 @@ function renderScan(data) {
       chips.push(scanChip(run.rescanned, "re-scanned", "record", "calm"));
     if (count.missing)
       chips.push(scanChip(count.missing, "missing", "absent"));
+    /* Papers of this job that came back in no stack, most saved as
+       absent (DESIGN 41). Quiet, because nothing is asked of him; a
+       button, because the rows are there to be read. It replaces
+       "already settled", which listed none of them. */
+    if (run.notBack) {
+      const no = run.no;
+      const chip = scanChip(run.notBack, "not back", "absent", "calm",
+        (el) => {
+          if (notBackShown.has(no)) notBackShown.delete(no);
+          else notBackShown.add(no);
+          el.setAttribute("aria-pressed", String(notBackShown.has(no)));
+          document.getElementById("scan-review").hidden =
+            !reviewRows.some(rowShown);
+          renderMatched();
+        });
+      chip.setAttribute("aria-pressed", String(notBackShown.has(no)));
+      chip.title = "Papers printed for this job that came back in no "
+                 + "stack. Click to show them in Papers.";
+      chips.push(chip);
+    }
     if (alone && pile.unmatched)
       chips.push(scanChip(pile.unmatched, "unmatched", "query"));
     jobs.appendChild(scanJob(run.title || `Job ${run.no}`,
@@ -7068,6 +7194,13 @@ async function inspectScript() {
 let printState = null;   // the last payload: the saved draft, the class, the answers
 let draft = null;        // the edited copy, before Build or Save as draft
 let printResult = null;  // what the card over the table says, or null
+let printBuilding = null; // {fraction} while a build runs (DESIGN 37.6)
+/* The answer about the saved job's run, or null while it is asked
+   (DESIGN 37.6). `printKept` is a build's own answer, which the load
+   after it keeps rather than asking -- it has just been built. */
+let printFreshAnswer = null;
+let printKept = null;
+let freshAsks = 0;
 let rosterNews = null;
 let editing = null;      // the row whose skills the editor has open
 
@@ -7461,6 +7594,7 @@ function renderImport() {
     const total = printState.students.length;
     line.append(pel("b", null, String(answered)), ` of ${total} responded`);
   }
+  renderPullNote();
   document.getElementById("pg-noans").hidden = !importing();
   document.getElementById("p-pull").hidden = !printState.hasForm;
 }
@@ -7588,6 +7722,15 @@ function chip(part) {
   return c;
 }
 
+/* Whether the table shows Individual (`showsIndividual`), worked out
+   once a render (`printTable`'s `before`) rather than once a row. */
+let printOwnShown = true;
+
+function ownShown() {
+  return showsIndividual(importing(),
+    [...printState.students, ...spareRows()].map(partsFor));
+}
+
 /* One box over two parts: what this paper is for (chose, set by hand,
    or the default -- one at a time, so one part), then what everyone
    gets. Clicking anywhere opens the editor (DESIGN 23). */
@@ -7601,7 +7744,8 @@ function skillsBox(row) {
   const all = pel("span", "pskills-all");
   for (const p of parts) (p.kind === "all" || p.kind === "excl" ? all : mine).appendChild(chip(p));
   if (!mine.childNodes.length) mine.appendChild(pel("span", "pnone", importing() || row.spare ? "none" : ""));
-  box.append(mine, all);
+  if (printOwnShown) box.append(mine);
+  box.append(all);
   box.onclick = (e) => { e.stopPropagation(); openEditor(row, box); };
   box.onkeydown = (e) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); box.click(); }
@@ -7746,7 +7890,10 @@ const PRINT_COLUMNS = [
   // the other: the two say whose the skills are (his words, 2026-11-28;
   // "Skills" said only what they were, "Per student" and "For
   // everyone" were the first try).
-  { key: "skills", label: "Individual", cls: "pskillcell",
+  // With Individual hidden (DESIGN 37) the column is one part, and its
+  // one heading is "Skills" (his word, 2026-12-03).
+  { key: "skills", get label() { return printOwnShown ? "Individual" : "Skills"; },
+    cls: "pskillcell stretch",
     value: (r) => printedSlugs(r).join(" "),
     cell: (r) => skillsBox(r) },
 ];
@@ -7762,7 +7909,11 @@ const printTable = makeTable({
   defaults: [{ key: "order", desc: false }],
   resetTitle: "Back to print order.",
   bands: true,
-  before: () => { printPlaces = stackPlaces(); },
+  before: () => {
+    printPlaces = stackPlaces();
+    printOwnShown = ownShown();
+    document.getElementById("p-who").classList.toggle("pnoown", !printOwnShown);
+  },
   rows: () => printState.students,
   tail: () => [{ section: "Spares", noun: "spare", key: "print:spares",
                  rows: spareRows(), always: true, sorted: false }],
@@ -7781,6 +7932,7 @@ const printTable = makeTable({
      everyone" over the second, on the same line and in the same
      proportions as the box. */
   headDone: (head) => {
+    if (!printOwnShown) return;
     const last = head.lastElementChild;
     const sort = last.querySelector("button.sort");
     const split = pel("div", "pskillhead");
@@ -7965,6 +8117,7 @@ function openPrintMenu(anchor, items, above) {
   for (const item of items) {
     if (item.head) { menu.appendChild(pel("div", "pmenu-head", item.head)); continue; }
     if (item.empty) { menu.appendChild(pel("div", "pmenu-empty", item.empty)); continue; }
+    if (item.line) { menu.appendChild(pel("div", "pmenu-line")); continue; }
     const b = pbutton("", "", () => { closePrintFloats(); item.go(); });
     b.setAttribute("role", "menuitem");
     if (item.icon) b.appendChild(icon(item.icon));
@@ -7994,11 +8147,6 @@ function renderResult() {
   const warn = (text) => lines.appendChild(pel("p", "warnline", text));
   const muted = (text) => lines.appendChild(pel("p", "muted", text));
 
-  if (printResult.kind === "busy") {
-    top.append(pel("span", "pspin"), pel("b", null, printResult.text));
-    box.appendChild(top);
-    return;
-  }
   if (printResult.kind === "failed") {
     top.append(pel("b", null, printResult.title), pel("span", "spacer"), dismiss);
     for (const line of printResult.text.split("\n")) if (line.trim()) warn(line.trim());
@@ -8006,86 +8154,79 @@ function renderResult() {
     return;
   }
   if (printResult.kind === "built") {
+    // Only when the build has something to say: its files are on
+    // Build's face now (DESIGN 37.6).
     const out = printResult.out;
     const big = pel("b", "pbig");
     big.append(icon("tick"), out.preview ? "Drawn, nothing written" : "Built");
-    const detail = pel("span", "pdetail",
-      `${plural(out.students, "student", "students")}, `
-      + `${plural(out.versions, "distinct paper", "distinct papers")}, `
-      + `${plural(out.keys, "key page", "key pages")}`
-      + (out.extras ? `, ${plural(out.extras, "spare", "spares")}` : ""));
-    top.append(big, detail, pel("span", "spacer"));
-    if (!out.preview) top.append(fileButtons(out.run, out.files));
-    top.appendChild(dismiss);
-    for (const e of out.openErrors || []) warn(e);
-    if (out.splitNote) muted(out.splitNote);
-    if (out.headerGaps && out.headerGaps.length) {
-      warn(`This course has no ${out.headerGaps.join(" and no ")}, so the top `
-           + `right corner of every page prints blank. Set them in Setup.`);
-    }
-    for (const c of out.collisions) warn(c);
-    if (out.unmatchedOverrides && out.unmatchedOverrides.length) {
-      warn("Changes by hand for " + out.unmatchedOverrides.join(", ")
-           + " matched nobody in the roster, so nothing changed for them.");
-    }
-    if (out.anonymous) {
-      warn("Names and the ID field are both off, so nothing on these papers "
-           + "says who sat them. Scans will read the code and find the skill, "
-           + "and have no way to attribute the paper to anybody.");
-    }
-    if (out.unseated.length) {
-      warn("Not in the seating chart, printed last: " + out.unseated.join(", "));
-    }
-    if (out.recordError) warn("Could not write the print record: " + out.recordError);
-    for (const [slug, fields] of Object.entries(out.missingFields)) {
-      muted(`${slug}'s template asks for ${fields.join(", ")}, which its `
-            + `generator does not set.`);
-    }
-    muted(`Seed ${out.seed}: pass it to --seed to draw these papers again.`);
+    top.append(big, pel("span", "spacer"), dismiss);
+    for (const n of buildNotes(out)) (n.warn ? warn : muted)(n.text);
     box.append(top, lines);
     return;
   }
-  if (printResult.kind === "pull") {
-    const p = printResult.pull;
-    const big = pel("b", "pbig");
-    big.append(icon("refresh"), "Pulled");
-    top.append(big, pel("span", "pdetail",
-      `${plural(p.total, "response", "responses")} on the form`),
-      pel("span", "spacer"), dismiss);
-    for (const address of p.unknownEmails) {
-      warn(`${address} answered, and nobody on the roster has that address.`);
-    }
-    for (const u of p.unrecognised) {
-      warn(`${u.email} chose "${u.option.slice(0, 60)}", which is not a skill `
-           + `in the bank.`);
-    }
-    if (p.unconfirmed) {
-      muted(`${plural(p.unconfirmed, "response", "responses")} confirmed no date, `
-            + `so ${p.unconfirmed === 1 ? "it belongs" : "they belong"} to no assessment.`);
-    }
-    box.append(top, lines);
-  }
+  // A pull has no card: it reports on its own button (DESIGN 37.4).
 }
 
-/* A run's files (DESIGN 30): Students and Keys, and the folder, quieter.
-   The one copy, used by the card after a build and by the run page. A
-   file the run does not have -- one built before them, or keys off --
-   gets no button. Opened by run and name; the server finds the path,
-   and opens it in this computer's own app. */
-function fileButtons(runId, files) {
-  const bar = pel("span", "pfiles");
-  const open = async (file) => {
-    try { await api("/api/run/open", { id: runId, file }); }
-    catch (err) { toast(err.message, true); }
-  };
-  for (const [file, text, what] of [["students", "Students", "the student copies"],
-                                     ["keys", "Keys", "the keys"]]) {
+/* What a finished build has to say beyond its files (DESIGN 37.6):
+   `[{warn, text}]`. Empty is a clean build, which gets no card. */
+function buildNotes(out) {
+  const notes = [];
+  const warn = (text) => notes.push({ warn: true, text });
+  const muted = (text) => notes.push({ warn: false, text });
+  for (const e of out.openErrors || []) warn(e);
+  if (out.splitNote) muted(out.splitNote);
+  if (out.headerGaps && out.headerGaps.length) {
+    warn(`This course has no ${out.headerGaps.join(" and no ")}, so the top `
+         + `right corner of every page prints blank. Set them in Setup.`);
+  }
+  for (const c of out.collisions || []) warn(c);
+  if (out.unmatchedOverrides && out.unmatchedOverrides.length) {
+    warn("Changes by hand for " + out.unmatchedOverrides.join(", ")
+         + " matched nobody in the roster, so nothing changed for them.");
+  }
+  if (out.anonymous) {
+    warn("Names and the ID field are both off, so nothing on these papers "
+         + "says who sat them. Scans will read the code and find the skill, "
+         + "and have no way to attribute the paper to anybody.");
+  }
+  if ((out.unseated || []).length) {
+    warn("Not in the seating chart, printed last: " + out.unseated.join(", "));
+  }
+  if (out.recordError) warn("Could not write the print record: " + out.recordError);
+  for (const [slug, fields] of Object.entries(out.missingFields || {})) {
+    muted(`${slug}'s template asks for ${fields.join(", ")}, which its `
+          + `generator does not set.`);
+  }
+  return notes;
+}
+
+/* A run's two PDFs, in the order they are offered. */
+const RUN_FILES = [["papers", "Papers", "the papers"], ["keys", "Keys", "the keys"]];
+
+/* Opened by run and name; the server finds the path, and opens it in
+   this computer's own app. */
+async function openRunFile(runId, file) {
+  try { await api("/api/run/open", { id: runId, file }); }
+  catch (err) { toast(err.message, true); }
+}
+
+/* A run's files (DESIGN 30): Papers and Keys, and the folder, quieter.
+   The one copy, used by the run page and, with `face`, by Build's place
+   once a build is current (DESIGN 37.6) -- there in Build's own green,
+   and without the folder, which stays on the run's page. A file the
+   run does not have -- one built before them, or keys off -- gets no
+   button. */
+function fileButtons(runId, files, { face = false } = {}) {
+  const bar = pel("span", face ? "pfiles pface" : "pfiles");
+  const open = (file) => openRunFile(runId, file);
+  for (const [file, text, what] of RUN_FILES) {
     if (!(files || []).includes(file)) continue;
-    const b = pbutton("pbtn", "", () => open(file));
+    const b = pbutton(face ? "primary pfacebtn" : "pbtn", "", () => open(file));
     b.append(icon("pdf"), text);
     b.title = `Open ${what} in this computer's PDF app`;
     bar.appendChild(b);
   }
+  if (face) return bar;
   const folder = pbutton("iconbtn", "", () => open("folder"));
   folder.appendChild(icon("folder"));
   folder.setAttribute("aria-label", "Folder");
@@ -8134,25 +8275,82 @@ function fitTally() {
   box.classList.toggle("pcompact", wrapped);
 }
 
+function currentFace() {
+  // null, not false, until the answer about what is typed now has come.
+  const taken = printTaken.key === takenKey() ? Boolean(printTaken.run) : null;
+  return printFace({ dirty: printDirty(), taken, saved: printFreshAnswer });
+}
+
+/* Build's place (DESIGN 37.5, 37.6). While building, Build fills under
+   its words, as the Scans box does. Built and current, it is the run's
+   files. Otherwise Build, or Rebuild when the name is a run's. */
 function renderBuildButton() {
   checkTaken();
+  const b = document.getElementById("p-build");
+  const more = document.getElementById("p-buildmore");
+  const faceBox = document.getElementById("p-face");
+  const why = document.getElementById("p-build-why");
+  b.classList.toggle("pbuilding", Boolean(printBuilding));
+  more.classList.toggle("pbuilding", Boolean(printBuilding));
+  if (printBuilding) {
+    const f = printBuilding.fraction;
+    faceBox.hidden = true;
+    b.hidden = false;
+    b.classList.remove("pblocked");
+    more.classList.remove("pblocked");
+    b.style.setProperty("--built", String(f || 0));
+    // The percent alone, in the main text colour; "Building" until
+    // pdflatex reaches the first paper.
+    b.replaceChildren(pel("span", "pbuildlabel",
+                          f == null ? "Building" : `${Math.round(f * 100)}%`));
+    b.title = "";
+    why.textContent = "";
+    return;
+  }
+  const face = currentFace();
+  faceBox.hidden = face.face !== "files";
+  b.hidden = face.face === "files";
+  // Checking (DESIGN 37.7): Building's grey with no fill, and not
+  // pressable. The chevron is greyed with it but still opens, for
+  // Save as draft.
+  const checking = face.face === "checking";
+  b.disabled = checking;
+  b.classList.toggle("pbuilding", checking);
+  more.classList.toggle("pbuilding", checking);
+  if (checking) {
+    b.classList.remove("pblocked");
+    more.classList.remove("pblocked");
+    b.style.setProperty("--built", "0");
+    b.replaceChildren(pel("span", "pbuildlabel", "Checking"));
+    b.title = "Checking whether the last build is still current";
+    why.textContent = "";
+    return;
+  }
+  if (face.face === "files") {
+    faceBox.replaceChildren(fileButtons(face.run, face.files, { face: true }));
+    more.classList.remove("pblocked");
+    why.textContent = "";
+    return;
+  }
   const list = blockers();
   // Taken and not graded: the blocked outline, without a count, since
   // nothing needs fixing -- Build asks first (DESIGN 36).
   const replacing = list.length ? null : takenRun();
-  const b = document.getElementById("p-build");
-  b.textContent = "";
-  b.append(icon("pdf"), "Build PDF");
+  const label = pel("span", "pbuildlabel");
+  label.append(icon("pdf"), face.face === "rebuild" ? "Rebuild" : "Build");
+  b.replaceChildren(label);
   b.classList.toggle("pblocked", list.length > 0 || !!replacing);
-  document.getElementById("p-buildmore").classList.toggle("pblocked",
-                                                          list.length > 0 || !!replacing);
+  more.classList.toggle("pblocked", list.length > 0 || !!replacing);
   if (list.length) {
     const badge = pel("span", "pbadge", String(list.length));
     b.appendChild(badge);
   }
   const replaces = replacing
     ? `Replaces the run of this title and date, built ${builtAt(replacing.built)}` : "";
-  b.title = list.length ? list.map(x => x.text).join("\n") : replaces || "Saves, then builds";
+  const failed = printFreshAnswer && printFreshAnswer.failed
+    ? `Could not check the last build: ${printFreshAnswer.failed}` : "";
+  b.title = list.length ? list.map(x => x.text).join("\n")
+    : [failed, replaces].filter(Boolean).join("\n") || "Saves, then builds";
   document.getElementById("p-build-why").textContent =
     list.length ? "Not yet: " + list.map(x => x.text).join("; ") : replaces;
 }
@@ -8182,7 +8380,11 @@ function showBlockers(list) {
     box.appendChild(b);
   }
   box.hidden = false;
-  const r = document.getElementById("p-build").getBoundingClientRect();
+  // From the menu's Rebuild, Build's place holds the files and Build
+  // itself is hidden: measured from what is there.
+  const build = document.getElementById("p-build");
+  const r = (build.hidden ? document.getElementById("p-face") : build)
+    .getBoundingClientRect();
   box.style.left = Math.max(12, r.right + 34 - box.offsetWidth) + "px";
   box.style.top = (r.top - box.offsetHeight - 10) + "px";
 }
@@ -8212,20 +8414,87 @@ async function buildPrint() {
   const build = document.getElementById("p-build");
   const more = document.getElementById("p-buildmore");
   build.disabled = more.disabled = true;
-  showResult({ kind: "busy", text: "Building" });
+  closePrintFloats();
+  // Held at its width, so "Rebuild" becoming "43%" does not move the bar.
+  build.hidden = false;
+  document.getElementById("p-face").hidden = true;
+  build.style.minWidth = build.offsetWidth + "px";
+  printResult = null;
+  renderResult();
+  printBuilding = { fraction: null };
+  renderBuildButton();
+  // How far it has got, asked while the build request is open (DESIGN
+  // 37.6). An answer that comes after the build has returned is dropped.
+  const poll = setInterval(async () => {
+    let got = null;
+    try { got = await api("/api/print/progress"); } catch { return; }
+    if (!printBuilding || !got.building) return;
+    printBuilding.fraction = got.fraction;
+    renderBuildButton();
+  }, 300);
   try {
     // One request: the server saves the draft, checked as any save is,
     // then builds what it saved (DESIGN 23). `replace` only after the
     // question above was answered (DESIGN 36).
     const out = await api("/api/print/build", { draft, replace: !!run });
-    printResult = { kind: "built", out };
+    clearInterval(poll);
+    printBuilding = null;
+    printResult = buildNotes(out).length ? { kind: "built", out } : null;
+    // Just built from the saved job: current, without asking.
+    printKept = out.files && out.files.length
+      ? { run: out.run, files: out.files, fresh: true } : null;
     await loadPrint();  // which asks again: the name is taken now
     revealResult();
   } catch (err) {
+    clearInterval(poll);
+    printBuilding = null;
     showResult({ kind: "failed", title: "Not built", text: err.message });
   } finally {
+    clearInterval(poll);
+    printBuilding = null;
+    build.style.minWidth = "";
     build.disabled = more.disabled = false;
+    renderBuildButton();
   }
+}
+
+/* Whether the saved job's run is current (DESIGN 37.6, 37.7). Asked on
+   every load and after every save; until the answer comes the face is
+   "Checking", never the files. A check that fails says so and leaves
+   Rebuild. An answer overtaken by a later ask is dropped. */
+async function askFresh() {
+  const ask = ++freshAsks;
+  printFreshAnswer = null;
+  renderBuildButton();
+  let answer;
+  try {
+    answer = await api("/api/print/fresh", {});
+  } catch (err) {
+    answer = { run: null, failed: err.message };
+  }
+  if (ask !== freshAsks) return;
+  printFreshAnswer = answer;
+  if (answer.failed) toast(`Could not check the last build: ${answer.failed}`, true);
+  renderBuildButton();
+}
+
+/* The chevron's menu (DESIGN 37.5): what the face does not hold. */
+function buildMenu() {
+  const face = currentFace();
+  const asDraft = { icon: "draft", text: "Save as draft", go: saveAsDraft };
+  if (face.face === "files") {
+    return [{ icon: "pdf", text: "Rebuild", go: buildPrint }, { line: true }, asDraft];
+  }
+  const items = [];
+  for (const [file, text] of RUN_FILES) {
+    if (face.last && face.last.files.includes(file)) {
+      items.push({ icon: "pdf", text: `Last ${text}`,
+                   go: () => openRunFile(face.last.run, file) });
+    }
+  }
+  if (items.length) items.push({ line: true });
+  items.push(asDraft);
+  return items;
 }
 
 /* The card sits at the top of the table, which scrolls. Scrolled down,
@@ -8264,6 +8533,7 @@ async function saveAsDraft() {
     printState = out.print;
     draft = clone(printState.draft);
     renderPrint();
+    askFresh();
     toast(`Saved "${name}" as a draft`);
   } catch (err) { toast(err.message, true); }
 }
@@ -8321,48 +8591,76 @@ async function openMenu() {
 /* One pull at a time, whoever asked: the button, or the tab opening
    (DESIGN 33). A second ask while one runs gets the running one. */
 let pulling = null;
-/* The warnings the Pulled card last showed, this session. A pull on
-   opening shows the card only for warnings not already seen, so one
-   unknown address is not a card on every visit. */
-let pullWarningsShown = null;
+/* What the last pull found wrong, by date, and why it failed if it did
+   (DESIGN 37.4). Shown under the box by `renderPullNote`. */
+let pullProblems = {};
+let pullError = "";
+let pullTickTimer = null;
 
-function pullWarnings(p) {
-  return JSON.stringify([p.unknownEmails, p.unrecognised]);
-}
-
-/* `auto`: started by opening the tab rather than by the button. Then it
-   is quiet unless it has something new to warn about; a failure says so
-   every time, because the dropdown may be stale. */
-function pullResponses(auto) {
+/* The pull says how it went on its own button: it turns while it runs,
+   shows a tick for a moment when it worked, and stays in the warning
+   colour when it did not, the reason under the box, until one works.
+   No card and no words of its own (his words: "Less text, always"). */
+function pullResponses() {
   if (pulling) return pulling;
   const b = document.getElementById("p-pull");
+  clearTimeout(pullTickTimer);
+  b.classList.remove("done");
+  b.replaceChildren(icon("refresh"));
   b.disabled = true;
   b.classList.add("busy");
   const loads = printLoads;
   pulling = (async () => {
+    let worked = false;
     try {
       const out = await api("/api/print/pull", { write: true });
       // The tab loaded again while this ran -- a build, a save -- and
       // this payload may be from before that. Load once more instead.
       if (printLoads !== loads) await loadPrint();
       else printState = out.print;
-      const warned = pullWarnings(out.pull);
-      const card = !auto || (out.pull.trouble && warned !== pullWarningsShown);
-      if (card) {
-        printResult = { kind: "pull", pull: out.pull };
-        pullWarningsShown = warned;
-      }
-      renderPrint();
-      if (card) revealResult();
+      pullProblems = out.pull.problems || {};
+      pullError = "";
+      worked = true;
+      askFresh();
     } catch (err) {
-      showResult({ kind: "failed", title: "Not pulled", text: err.message });
+      pullError = err.message;
     } finally {
       b.disabled = false;
       b.classList.remove("busy");
       pulling = null;
     }
+    renderPrint();
+    if (worked) {
+      b.classList.add("done");
+      b.replaceChildren(icon("tick"));
+      pullTickTimer = setTimeout(() => {
+        b.classList.remove("done");
+        b.replaceChildren(icon("refresh"));
+      }, 1500);
+    }
   })();
   return pulling;
+}
+
+/* Under the box: why the last pull failed, and what is wrong with the
+   answers for the date imported from -- for that date only, so a bad
+   address from September is not a warning in December. */
+function renderPullNote() {
+  const note = document.getElementById("p-pullnote");
+  note.textContent = "";
+  const lines = pullError ? [pullError] : [];
+  const p = importing() ? pullProblems[draft.import_from] : null;
+  if (p) {
+    for (const address of p.unknownEmails) lines.push(`${address} is not on the roster`);
+    for (const u of p.unrecognised) {
+      lines.push(`${u.email} chose "${u.option.slice(0, 60)}", not a skill`);
+    }
+  }
+  for (const line of lines) note.appendChild(pel("p", "warnline", line));
+  note.hidden = !lines.length;
+  const b = document.getElementById("p-pull");
+  b.classList.toggle("failed", Boolean(pullError));
+  b.title = pullError ? "Could not refresh: try again" : "Refresh responses from the form";
 }
 
 function resetPrint() {
@@ -8461,8 +8759,15 @@ async function loadPrint() {
   // (Scans, another window) without the title here changing.
   printTaken.key = null;
   rosterNews = before ? rosterChanges(before, printState.students) : null;
+  // A build's own answer is kept; anything else is asked again, since
+  // the bank, the roster or the theme may have changed meanwhile.
+  const kept = printKept;
+  printKept = null;
+  if (kept) { freshAsks++; printFreshAnswer = kept; }
+  else printFreshAnswer = null;
   renderNotices();
   renderPrint();
+  if (!kept) askFresh();
 }
 
 function wirePrint() {
@@ -8488,7 +8793,7 @@ function wirePrint() {
   selectArrow(document.getElementById("p-from"));
   const pull = document.getElementById("p-pull");
   pull.appendChild(icon("refresh"));
-  pull.onclick = () => pullResponses(false);
+  pull.onclick = () => pullResponses();
 
   document.getElementById("p-ver-down").appendChild(icon("minus"));
   document.getElementById("p-ver-up").appendChild(icon("plus"));
@@ -8539,7 +8844,8 @@ function wirePrint() {
   more.onclick = (e) => {
     e.stopPropagation();
     if (closedOwnFloat("p-menu", more)) return;
-    openPrintMenu(more, [{ icon: "draft", text: "Save as draft", go: saveAsDraft }], true);
+    if (printBuilding) return;
+    openPrintMenu(more, buildMenu(), true);
   };
 
   const sideShut = document.getElementById("p-side-shut");

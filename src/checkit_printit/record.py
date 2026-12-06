@@ -819,6 +819,25 @@ def scan_corrections(path, scan_id):
         db.close()
 
 
+def scan_dismissed(path, scan_id):
+    """The pages of a saved stack stored against nobody: `{scan_page}`.
+
+    The other half of `scan_corrections`. A paper printed without a name
+    whose sheets are all here was set aside as no one's (DESIGN 38):
+    Save refused a stack while such a paper had no student, so it was
+    stored with nobody only because he said so.
+    """
+    if not os.path.isfile(path):
+        return set()
+    db = connect(path)
+    try:
+        return {r["scan_page"] for r in db.execute(
+            "SELECT scan_page FROM scan_page"
+            " WHERE scan_id = ? AND sid IS NULL", (scan_id,))}
+    finally:
+        db.close()
+
+
 def forget_scan(path, scan_id):
     """Drop a stack from the record. The file is not this function's.
 
@@ -1172,6 +1191,23 @@ def run_state(path, run_id):
             "students": detail["students"],
             "delisted": bool(detail["delisted"]),
             "graded": graded, "marks": marks}
+
+
+def scanned_in(path, run_ids):
+    """`{(run_id, sid, slug)}` of these runs' papers saved with a page:
+    a sheet of theirs came back, in some stack (DESIGN 41). A paper
+    saved as absent has none."""
+    run_ids = [r for r in run_ids if r]
+    if not run_ids or not os.path.isfile(path):
+        return set()
+    db = connect(path)
+    try:
+        holes = ", ".join("?" * len(run_ids))
+        return {(r["run_id"], str(r["sid"]), r["slug"]) for r in db.execute(
+            f"SELECT run_id, sid, slug FROM attempt"
+            f" WHERE run_id IN ({holes}) AND run_page IS NOT NULL", run_ids)}
+    finally:
+        db.close()
 
 
 def recorded_in(path, run_ids):

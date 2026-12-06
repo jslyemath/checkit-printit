@@ -24,7 +24,7 @@ TEMPLATE = """\
 
 [after_build]
 # Open these in this computer's PDF app as soon as a build finishes:
-# "students", "keys", both, or neither.
+# "papers", "keys", both, or neither.
 open = []
 """
 
@@ -53,6 +53,10 @@ def load():
     except tomllib.TOMLDecodeError as exc:
         raise SettingsError(f"{where} could not be read: {exc}.") from None
     wanted = (raw.get("after_build") or {}).get("open", [])
+    # Written before 2026-12-05, when the papers were "students"
+    # (DESIGN 37.5; principle 9). Read as papers, never written.
+    if isinstance(wanted, list):
+        wanted = ["papers" if w == "students" else w for w in wanted]
     if not isinstance(wanted, list) or any(w not in FILES for w in wanted):
         raise SettingsError(
             f"{where}: [after_build] open is {wanted!r}; it may name "

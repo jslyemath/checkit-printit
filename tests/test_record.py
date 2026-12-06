@@ -793,6 +793,15 @@ class TestWhatAScanHoldsAndWhereItCameFrom:
         assert record.scan_corrections(db, "stack.pdf") == {
             1: ("out-1", "806000002", "W1", None)}
 
+    def test_the_pages_stored_against_nobody(self, db):
+        """`scan_dismissed`: the other half of `scan_corrections`, for
+        a paper set aside as no one's (DESIGN 38)."""
+        self.stack(db)
+        record.note_scan_pages(db, "stack.pdf", [
+            (1, "out-1", "806000001", "W1"), (2, "", "", "")])
+        assert record.scan_dismissed(db, "stack.pdf") == {2}
+        assert record.scan_dismissed(db, "never-seen.pdf") == set()
+
     def test_a_stack_nothing_imported_is_skipped(self, db):
         """A read from before scans were recorded. There is no file
         to bring back, so there is nothing to remember about it --

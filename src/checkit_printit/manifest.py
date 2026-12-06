@@ -61,6 +61,10 @@ def write(out_dir, publication, run_seed, seeds, bank, slugs):
         f"seed  = {int(run_seed)}",
         f"title = {_quote(publication.title)}",
         f"date  = {_quote(publication.date)}",
+        # Changes only the keys PDF, which nothing else in the folder
+        # shows; the app compares it to say whether a run is current
+        # (DESIGN 37.6). A manifest without it is from before.
+        f"keys_per_page = {int(getattr(publication, 'keys_per_page', 1) or 1)}",
         "",
         "[inputs]",
         f"bank        = {_quote(publication.bank_path)}",

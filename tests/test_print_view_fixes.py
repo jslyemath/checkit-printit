@@ -139,10 +139,21 @@ class TestOpeningARunsFiles:
     def open(self, run_id, which):
         return gui_mod.api_run_open(self.Course(), {"id": run_id, "file": which})
 
-    def test_the_student_pdf(self, run):
+    def test_an_old_run_s_students_pdf_opens_as_its_papers(self, run):
+        """The fixture's run was split before 2026-12-05 (DESIGN 37.5)."""
         folder, opened = run
-        assert self.open("Redo 2026-10-02", "students") == {"opened": "students"}
+        assert self.open("Redo 2026-10-02", "papers") == {"opened": "papers"}
         assert opened == [str(folder / "Redo 2026-10-02 students.pdf")]
+
+    def test_the_papers_pdf(self, run):
+        folder, opened = run
+        (folder / "Redo 2026-10-02 papers.pdf").write_bytes(b"%PDF")
+        self.open("Redo 2026-10-02", "papers")
+        assert opened == [str(folder / "Redo 2026-10-02 papers.pdf")]
+
+    def test_the_old_word_is_refused(self, run):
+        with pytest.raises(gui_mod.GuiError, match="not something a run"):
+            self.open("Redo 2026-10-02", "students")
 
     def test_the_folder(self, run):
         folder, opened = run
@@ -155,7 +166,7 @@ class TestOpeningARunsFiles:
 
     def test_a_run_the_record_does_not_have(self, run):
         with pytest.raises(gui_mod.GuiError, match="no run called"):
-            self.open("Elsewhere", "students")
+            self.open("Elsewhere", "papers")
 
     def test_anything_else_is_refused_before_the_record_is_read(self, run):
         with pytest.raises(gui_mod.GuiError, match="not something a run"):

@@ -158,11 +158,16 @@ def choose_run_seed(record, seed):
 def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
         replay=None, install_theme=True, ids=None, codes=None,
         keep_record=True, only=None, replace=False, rebuilt=False,
-        keys_per_page=None):
+        keys_per_page=None, progress=None, as_run=None):
     """Build a class set. Returns a BuildResult; raises BuildError.
 
     `preview` writes nothing at all -- no folder, no theme, no record -- and
     reports what would have been printed.
+
+    `progress` is `compile_pdf`'s, a function of the fraction done.
+    `as_run` prints a run number without the record allocating one --
+    for drawing an existing run again into a scratch folder, with
+    `keep_record=False`, to see whether it is current (DESIGN 37.6).
     """
     try:
         publication = pub_mod.load(pub_path)
@@ -369,6 +374,8 @@ def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
         result.run_id = record_mod.next_run_no(
             course_mod.file_in(publication.course_folder, "record"),
             os.path.basename(os.path.normpath(out)))
+    elif as_run is not None:
+        result.run_id = int(as_run)
 
     # What this folder produced last time, so `assemble` can tell a
     # rebuild from a second job wearing the first one's name. None
@@ -446,7 +453,7 @@ def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
     if not do_compile:
         return result
     try:
-        result.pdf = compile_pdf(out)
+        result.pdf = compile_pdf(out, progress=progress)
         result.compiled = True
     except CompileError as exc:
         raise BuildError(str(exc)) from None

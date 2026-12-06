@@ -1,8 +1,8 @@
-"""The student copies and the keys as PDFs of their own (DESIGN 30).
+"""The papers and the keys as PDFs of their own (DESIGN 30).
 
 A built folder keeps `main.pdf` -- every paper, then the keys -- exactly
 as it is. From it and `main.pages`, which TeX writes and which names
-every page, printit makes two more: the student copies, and the keys,
+every page, printit makes two more: the papers, and the keys,
 which may be laid out several to a sheet.
 
 This file starts with the pure part, `layout`: given the key papers in
@@ -195,7 +195,8 @@ def layout(papers, per_page):
 class Split:
     """What `split_folder` wrote."""
 
-    students: str
+    #: What the students write on. Called "students" until 2026-12-05.
+    papers: str
     #: None when the run printed no keys.
     keys: str | None
     per_page: int
@@ -206,7 +207,7 @@ class Split:
 
 
 def names_for(folder):
-    """(students, keys): the two files' paths, named after the folder.
+    """(papers, keys): the two files' paths, named after the folder.
 
     His answer (DESIGN 30.5): the run's name in front, so a viewer's tab
     and the print queue say which run each is. Taken from the folder
@@ -215,21 +216,33 @@ def names_for(folder):
     """
     folder = os.path.abspath(folder)
     base = os.path.basename(os.path.normpath(folder))
-    return (os.path.join(folder, f"{base} students.pdf"),
+    return (os.path.join(folder, f"{base} papers.pdf"),
             os.path.join(folder, f"{base} keys.pdf"))
 
 
+def _old_papers(folder):
+    """Where a run split before 2026-12-05 keeps its papers: the file
+    was "students" then (DESIGN 37.5). Read, never written."""
+    folder = os.path.abspath(folder)
+    base = os.path.basename(os.path.normpath(folder))
+    return os.path.join(folder, f"{base} students.pdf")
+
+
 #: What a run's files are called by the app, the CLI and the setting.
-FILES = ("students", "keys")
+FILES = ("papers", "keys")
 
 
 def files_in(folder):
-    """{"students": path, "keys": path}, for those of the two on disk.
+    """{"papers": path, "keys": path}, for those of the two on disk.
 
     A run built before DESIGN 30, or with keys off, simply has fewer;
-    a button for a file that is not there is not offered."""
-    students, keys = names_for(folder)
-    return {name: path for name, path in zip(FILES, (students, keys))
+    a button for a file that is not there is not offered. A run split
+    before 2026-12-05 has its papers under the old name, and they are
+    found there: a run with marks is never renamed."""
+    papers, keys = names_for(folder)
+    if not os.path.isfile(papers):
+        papers = _old_papers(folder)
+    return {name: path for name, path in zip(FILES, (papers, keys))
             if os.path.isfile(path)}
 
 
@@ -262,21 +275,23 @@ def split_folder(folder, per_page=1):
             "--no-record writes none. main.pdf has everything; it was not "
             "split.") from None
 
-    students_path, keys_path = names_for(folder)
-    for path in (students_path, keys_path):
+    papers_path, keys_path = names_for(folder)
+    # The old name too, so a rebuilt old run is not left with both and
+    # the old one taken for this build's.
+    for path in (papers_path, keys_path, _old_papers(folder)):
         _remove(path)
     try:
-        return _split(folder, main, index, per_page, students_path, keys_path)
+        return _split(folder, main, index, per_page, papers_path, keys_path)
     except Exception:
         # Half a split is not this build's split: whatever was written
         # goes, and `main.pdf`, never touched, is what is left.
-        for path in (students_path, keys_path):
+        for path in (papers_path, keys_path):
             if os.path.exists(path):
                 os.remove(path)
         raise
 
 
-def _split(folder, main, index, per_page, students_path, keys_path):
+def _split(folder, main, index, per_page, papers_path, keys_path):
     import pypdfium2 as pdfium
 
     src = pdfium.PdfDocument(main)
@@ -296,16 +311,16 @@ def _split(folder, main, index, per_page, students_path, keys_path):
                 f"main.pages names page {max(index.pages)}, and main.pdf "
                 f"has {total}. They are not from the same build.")
 
-        _write(pdfium, src, range(first_key - 1), students_path,
+        _write(pdfium, src, range(first_key - 1), papers_path,
                expect=first_key - 1)
 
         if not keys:
-            return Split(students_path, None, per_page, 0, 0)
+            return Split(papers_path, None, per_page, 0, 0)
         papers, sets = key_papers(index)
         if per_page == 1:
             _write(pdfium, src, range(first_key - 1, total), keys_path,
                    expect=total - first_key + 1)
-            return Split(students_path, keys_path, 1,
+            return Split(papers_path, keys_path, 1,
                          total - first_key + 1, sets)
 
         one_set = layout(papers, per_page)
@@ -315,7 +330,7 @@ def _split(folder, main, index, per_page, students_path, keys_path):
             if n < sets - 1 and len(one_set) % 2:
                 sheets.append([None] * per_page)
         _write_sheets(pdfium, src, sheets, per_page, keys_path)
-        return Split(students_path, keys_path, per_page, len(sheets), sets)
+        return Split(papers_path, keys_path, per_page, len(sheets), sets)
     finally:
         src.close()
 

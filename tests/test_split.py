@@ -316,14 +316,31 @@ class TestTheFiles:
     def test_the_names_carry_the_run(self, tmp_path):
         run = make_run(tmp_path, RUN, total=16)
         got = split.split_folder(str(run), 1)
-        assert os.path.basename(got.students) == "Checkpoint A 2026-10-26 students.pdf"
+        assert os.path.basename(got.papers) == "Checkpoint A 2026-10-26 papers.pdf"
         assert os.path.basename(got.keys) == "Checkpoint A 2026-10-26 keys.pdf"
 
-    def test_the_students_are_main_up_to_the_first_key_exactly(self, tmp_path):
+    def test_a_run_built_before_papers_still_has_its_file(self, tmp_path):
+        """DESIGN 37.5: a run split before 2026-12-05 has `students.pdf`,
+        found as its papers and never renamed."""
+        run = make_run(tmp_path, RUN, total=16)
+        old = run / "Checkpoint A 2026-10-26 students.pdf"
+        old.write_bytes(b"%PDF")
+        assert split.files_in(str(run)) == {"papers": str(old)}
+
+    def test_a_split_takes_the_old_name_away_too(self, tmp_path):
+        """Rebuilt, an old run is not left with both names."""
+        run = make_run(tmp_path, RUN, total=16)
+        old = run / "Checkpoint A 2026-10-26 students.pdf"
+        old.write_bytes(b"an old build's papers")
+        got = split.split_folder(str(run), 1)
+        assert not old.exists(), "the old name stayed beside the new"
+        assert split.files_in(str(run))["papers"] == got.papers
+
+    def test_the_papers_are_main_up_to_the_first_key_exactly(self, tmp_path):
         run = make_run(tmp_path, RUN, total=16)
         got = split.split_folder(str(run), 4)
-        assert read(got.students) == [[grey(n)] for n in range(1, 7)]
-        assert sizes(got.students) == [LETTER] * 6
+        assert read(got.papers) == [[grey(n)] for n in range(1, 7)]
+        assert sizes(got.papers) == [LETTER] * 6
 
     def test_one_per_page_is_the_rest_of_main_exactly(self, tmp_path):
         run = make_run(tmp_path, RUN, total=16)
@@ -350,13 +367,13 @@ class TestTheFiles:
         assert read(got.keys, 2) == one + one, "two sheets a set: no padding"
         assert sizes(got.keys) == [(792, 612)] * 4
 
-    def test_a_run_with_no_keys_has_a_student_pdf_and_nothing_else(self, tmp_path):
+    def test_a_run_with_no_keys_has_a_papers_pdf_and_nothing_else(self, tmp_path):
         run = make_run(tmp_path, RUN[:5], total=6)
         stale = run / "Checkpoint A 2026-10-26 keys.pdf"
         stale.write_bytes(b"an old build's keys")
         got = split.split_folder(str(run), 2)
         assert got.keys is None and not stale.exists(), "the old keys stay"
-        assert len(read(got.students)) == 6
+        assert len(read(got.papers)) == 6
 
     def test_an_old_split_is_replaced_not_kept(self, tmp_path):
         run = make_run(tmp_path, RUN, total=16)
@@ -410,7 +427,7 @@ class TestTheFilesRefuse:
         run = make_run(tmp_path, bad, total=16)
         with pytest.raises(split.SplitError, match="not the same papers"):
             split.split_folder(str(run), 4)
-        assert not list(run.glob("* students.pdf")), "half a split was left"
+        assert not list(run.glob("* papers.pdf")), "half a split was left"
         assert (run / "main.pdf").exists()
 
     def test_a_per_page_it_does_not_offer(self, tmp_path):
@@ -445,7 +462,7 @@ class TestOnARealCompile:
         main.close()
         got = split.split_folder(compiled, per_page)
         first_key = min(n for n, p in index.pages.items() if p.kind == "key")
-        students = pdfium.PdfDocument(got.students)
+        students = pdfium.PdfDocument(got.papers)
         assert len(students) == first_key - 1
         students.close()
         papers, sets = split.key_papers(index)
@@ -542,7 +559,7 @@ class TestTheBuildSplits:
     def test_at_the_job_s_setting(self, course):
         result = self.build(course, draft={"keys_per_page": 2})
         assert result.split.per_page == 2
-        assert os.path.isfile(result.split.students)
+        assert os.path.isfile(result.split.papers)
         assert os.path.isfile(result.split.keys)
         assert os.path.basename(result.split.keys) == "out keys.pdf"
 
@@ -555,9 +572,9 @@ class TestTheBuildSplits:
         assert result.compiled and result.split is None
         assert "no page index" in result.split_note
 
-    def test_keys_off_is_a_student_pdf_alone(self, course):
+    def test_keys_off_is_a_papers_pdf_alone(self, course):
         result = self.build(course, draft={"keys": False})
-        assert result.split.keys is None and os.path.isfile(result.split.students)
+        assert result.split.keys is None and os.path.isfile(result.split.papers)
 
 
 # ------------------------------------------------------------------ CLI --
@@ -572,7 +589,7 @@ class TestTheCommand:
         run = make_run(tmp_path, RUN, total=16)
         got = self.run("split", str(run), "--keys-per-page", "4")
         assert got.exit_code == 0, got.output
-        assert "students:" in got.output and "4 to a page, 3 page(s), 2 set(s)" in got.output
+        assert "papers:" in got.output and "4 to a page, 3 page(s), 2 set(s)" in got.output
         assert len(read(run / "Checkpoint A 2026-10-26 keys.pdf", 4)) == 3
 
     def test_split_refuses_in_a_sentence(self, tmp_path):
@@ -586,11 +603,18 @@ class TestTheCommand:
         opened = []
         monkeypatch.setattr(openfile, "open_path", opened.append)
         run = make_run(tmp_path, RUN, total=16)
-        got = self.run("split", str(run), "--open", "keys", "--open", "students")
+        got = self.run("split", str(run), "--open", "keys", "--open", "papers")
         assert got.exit_code == 0, got.output
         assert [os.path.basename(p) for p in opened] == [
             "Checkpoint A 2026-10-26 keys.pdf",
-            "Checkpoint A 2026-10-26 students.pdf"]
+            "Checkpoint A 2026-10-26 papers.pdf"]
+
+    def test_open_students_is_refused_with_the_choices(self, tmp_path):
+        """The old word is refused, not guessed at (DESIGN 37.5)."""
+        run = make_run(tmp_path, RUN, total=16)
+        got = self.run("split", str(run), "--open", "students")
+        assert got.exit_code != 0
+        assert "'papers'" in got.output and "'keys'" in got.output
 
     def test_open_keys_when_there_are_none_says_so(self, tmp_path, monkeypatch):
         from checkit_printit import openfile
@@ -616,8 +640,8 @@ class TestThisComputer:
         assert computer.load() == {"open_after_build": []}
 
     def test_set_and_read_back(self, home):
-        computer.set_open_after_build(["keys", "students"])
-        assert computer.load() == {"open_after_build": ["students", "keys"]}
+        computer.set_open_after_build(["keys", "papers"])
+        assert computer.load() == {"open_after_build": ["papers", "keys"]}
         assert (home / "settings.toml").is_file()
 
     def test_a_comment_he_wrote_is_kept(self, home):
@@ -633,8 +657,14 @@ class TestThisComputer:
 
     def test_a_file_without_the_section_gets_it(self, home):
         (home / "settings.toml").write_text("# nothing yet\n", encoding="utf-8")
-        computer.set_open_after_build(["students"])
-        assert computer.load() == {"open_after_build": ["students"]}
+        computer.set_open_after_build(["papers"])
+        assert computer.load() == {"open_after_build": ["papers"]}
+
+    def test_a_file_that_says_students_means_papers(self, home):
+        """Written before 2026-12-05 (principle 9)."""
+        (home / "settings.toml").write_text(
+            '[after_build]\nopen = ["students", "keys"]\n', encoding="utf-8")
+        assert computer.load() == {"open_after_build": ["papers", "keys"]}
 
     def test_a_name_it_does_not_know_is_refused_both_ways(self, home):
         with pytest.raises(computer.SettingsError, match="'main'"):

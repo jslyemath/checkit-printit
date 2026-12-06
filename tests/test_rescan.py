@@ -198,8 +198,12 @@ class TestTheReviewTable:
         return record_mod.names_printed(path)
 
     def rows_for(self, path, sheets):
-        return gui_mod._review_rows(scans.Batch(sheets=sheets), path,
-                                    self.names(path))
+        """The rows the table draws as it opens: not the papers that came
+        back in no stack, which wait for the job card (DESIGN 41) and
+        have tests of their own below."""
+        return [r for r in gui_mod._review_rows(scans.Batch(sheets=sheets),
+                                                path, self.names(path))
+                if not r.get("notBack")]
 
     def test_a_stray_sheet_makes_three_rows_not_eleven(self, world):
         path, old, new, _ = world
@@ -314,3 +318,118 @@ class TestTheJobCards:
         # new run's absentees.
         assert {m["run"] for m in out["missing"]} == {RUN_NEW}
         assert len(out["missing"]) == 3
+
+
+#: A paper of the old run saved as absent: it never came back.
+LOST = 7
+
+
+class TestWhatNeverCameBack:
+    """DESIGN 41. A job opened again listed none of the papers it never
+    got back. Now they are counted on its card and, asked for, are
+    rows. Back means a sheet in this pile or a page in the record --
+    any stack -- so opening one stack of several calls nothing else
+    missing."""
+
+    @pytest.fixture
+    def lost(self, world):
+        path, old, new, resolve = world
+        record_mod.save_attempts(path, [
+            {"run_id": "old", "sid": old.get(LOST).sid, "slug": "N3",
+             "outcome": "absent", "page": None}])
+        return world
+
+    def stray(self, old):
+        return scans.Batch(sheets=[sheet_for(RUN_OLD, old.get(QUERIED))])
+
+    def test_saved_absent_or_never_answered_is_not_back(self, lost):
+        """Page 7 was saved absent; page 8 was never answered. Every
+        other paper of the old job was saved with a page, in a stack
+        that is not this one, and is back."""
+        path, old, _, resolve = lost
+        pile = gui_mod._Pile(self.stray(old), path)
+        assert pile.not_back(resolve) == {RUN_OLD: [LOST, UNGRADED]}
+
+    def test_a_first_time_job_s_questions_are_not_counted_twice(self, lost):
+        """Its absentees are rows already. Once one is answered it is
+        no longer a question, and is not back instead."""
+        path, _, new, resolve = lost
+        short = scans.Batch(sheets=[sheet_for(RUN_NEW, new.get(1))])
+        assert gui_mod._Pile(short, path).not_back(resolve) == {}
+        record_mod.save_attempts(path, [
+            {"run_id": "new", "sid": new.get(3).sid, "slug": "N3",
+             "outcome": "absent", "page": None}])
+        pile = gui_mod._Pile(short, path)
+        assert pile.missing(resolve) == {RUN_NEW: [2, 4]}
+        assert pile.not_back(resolve) == {RUN_NEW: [3]}
+
+    def test_the_card_counts_them_and_the_rows_are_marked(self, lost):
+        path, old, _, _ = lost
+        out = gui_mod._batch_json(self.stray(old), path)
+        [card] = out["runs"]
+        assert card["notBack"] == 2
+        marked = sorted(r["page"] for r in out["review"] if r.get("notBack"))
+        assert marked == [LOST, UNGRADED]
+        row = next(r for r in out["review"] if r["page"] == LOST)
+        assert row["recorded"] == "absent" and row["scanned"] is False
+
+    def test_the_record_says_which_came_back(self, lost):
+        path, old, _, _ = lost
+        back = record_mod.scanned_in(path, ["old"])
+        assert (("old", old.get(LOST).sid, "N3") not in back
+                and ("old", old.get(1).sid, "N3") in back)
+
+
+#: A job of one student's paper and one spare, the spare used by a
+#: student the job was not printed for.
+RUN_SPARE = 3
+
+
+class TestASpareMatchedAtAnEarlierSave:
+    """A spare carries no printed id. The row learnt to find its student
+    from his match at an earlier save, and the pile did not: it asked the
+    record about the printed id, found nothing, and so a matched spare
+    read again was not marked as graded before -- and its job, every
+    paper of it graded, counted as scanned for the first time."""
+
+    @pytest.fixture
+    def spare(self, tmp_path):
+        path = str(tmp_path / "record.db")
+        folder = tmp_path / "spare"
+        folder.mkdir()
+        (folder / pageindex.FILENAME).write_text(
+            f"run*{RUN_SPARE}\n1*student*sid301*N3*100*1\n"
+            "2*spare**N3*100*1\n", encoding="utf-8")
+        index = pageindex.load(str(folder))
+        record_mod.write_run(
+            path, run_id="sp", title="Job 3", date="2026-12-02",
+            built="2026-12-02T09:00", seed=1, output=str(folder),
+            handouts=[{"sid": "sid301", "name": "Student 1",
+                       "section": "820", "version": "A",
+                       "papers": [("N3", 100)]}],
+            run_no=RUN_SPARE)
+        record_mod.save_attempts(path, [
+            {"run_id": "sp", "sid": "sid301", "slug": "N3",
+             "outcome": "passed", "page": 1},
+            {"run_id": "sp", "sid": "sid399", "slug": "N3",
+             "outcome": "queried", "page": 2}])
+        batch = scans.Batch(sheets=[
+            sheet_for(RUN_SPARE, index.get(1), scan_page=1),
+            sheet_for(RUN_SPARE, index.get(2), scan_page=2)])
+        corrections = {("stack.pdf", 2): ("sp", "sid399", "N3", 2)}
+        return path, batch, corrections
+
+    def test_the_pile_knows_it_was_graded(self, spare):
+        path, batch, corrections = spare
+        pile = gui_mod._Pile(batch, path, corrections)
+        assert pile.is_rescan(RUN_SPARE, 2)
+        assert RUN_SPARE not in pile.first_time
+
+    def test_its_row_is_marked_and_its_card_counts_it(self, spare):
+        path, batch, corrections = spare
+        out = gui_mod._batch_json(batch, path, corrections=corrections)
+        [card] = out["runs"]
+        assert card["rescanned"] == 2
+        row = next(r for r in out["review"] if r["page"] == 2)
+        assert (row["sid"], row["recorded"], row["rescan"]) == (
+            "sid399", "queried", True)

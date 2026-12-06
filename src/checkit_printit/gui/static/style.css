@@ -55,6 +55,9 @@
   --t-xs: 11px;
   --t-sm: 12px;
   --t-md: 13px;
+  /* A heading over a group: the settings on Print, a heading in a
+     menu. A size up from the 13px under it (DESIGN 42). */
+  --t-head: 14px;
   --t-base: 15px;
   --t-lg: 17px;
   --t-xl: 20px;
@@ -101,8 +104,10 @@
   /* ---- ink --------------------------------------------------------- */
   --ink: oklch(0.225 0.012 260);
   --ink-2: oklch(0.380 0.012 260);
-  --muted: oklch(0.520 0.012 260);
-  --dim: oklch(0.640 0.010 260);
+  /* The faintest text there is: 4.5:1 on every surface, the hover grey
+     included (DESIGN 43; `test_contrast.py`). There was a `--dim`
+     below it, and it failed everywhere. */
+  --muted: oklch(0.510 0.012 260);
 
   /* ---- roles -------------------------------------------------------
      Green is the accent and means "the thing to do here". Amber means
@@ -141,8 +146,8 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    /* The seating islands' own greys. `--surface-1`, `--line`, `--ink`,
-       `--muted` and both accent values are lifted from `seating.css`
+    /* The seating islands' own greys. `--surface-1`, `--line`, `--ink`
+       and both accent values are lifted from `seating.css`
        unchanged, which is the point: a panel out here and an island in
        there should be cut from the same cloth. No step is black. */
     --bg: oklch(0.205 0.010 260);
@@ -154,12 +159,16 @@
 
     --ink: oklch(0.955 0.004 260);
     --ink-2: oklch(0.855 0.006 260);
-    --muted: oklch(0.700 0.010 260);
-    --dim: oklch(0.580 0.010 260);
+    /* 0.715, a step past the islands' 0.700, to read on the hover
+       grey (DESIGN 43). */
+    --muted: oklch(0.715 0.010 260);
 
     --accent: oklch(0.820 0.115 165);
     --accent-ink: oklch(0.230 0.040 165);
-    --accent-soft: oklch(0.330 0.045 165);
+    /* Halfway between two candidates (DESIGN 37.5). The old 0.330 was
+       fainter than a border line and sat between the two grey surfaces
+       in lightness, so it read as a stain rather than a choice. */
+    --accent-soft: oklch(0.400 0.0825 165);
     --warn: oklch(0.800 0.110 75);
     --warn-soft: oklch(0.300 0.045 75);
     --bad: oklch(0.760 0.135 25);
@@ -180,6 +189,12 @@
    roster has no First and Last for this student yet: shown greyed, as
    the Roster's placeholders are (DESIGN 24.5). */
 .guess { color: var(--muted); }
+
+/* Every placeholder, in the same grey: the Roster's guessed names are
+   placeholders and carry the guess, and fell through to the browser's
+   own grey at 3.4:1 (DESIGN 43). `opacity`, because Firefox fades
+   placeholders by default. */
+::placeholder { color: var(--muted); opacity: 1; }
 
 /* ---- the app's one scrollbar ------------------------------------------
    Every scroller, in both themes: the browser's own bar, arrows and all,
@@ -295,7 +310,9 @@ h2 { font-size: 18px; margin: 0 0 12px; font-weight: 600; }
   border: 0;
   border-radius: var(--r-sm);
   background: none;
-  color: var(--muted);
+  /* The headings' colour, not the secondary grey: the way around the
+     app is not a side note (DESIGN 43). */
+  color: var(--ink-2);
   font: inherit;
   /* Body size, not small print. This is the app's primary navigation
      and it was set two steps below the content it navigates to. */
@@ -672,10 +689,8 @@ th, td {
   vertical-align: middle;
 }
 th {
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: .04em;
-  color: var(--muted);
+  font-size: var(--t-md);
+  color: var(--ink-2);
   font-weight: 600;
   /* 13.5: a header row has its own surface, so it reads as a header
      without needing extra spacing to separate it. */
@@ -724,16 +739,17 @@ table.dtable tbody td button.iconbtn:not(.iconbtn.tiny) {
    may not size, weight, space, case or pad its cells. Print's headings
    were 11px bold at the bottom of the cell, and its names bold; Progress
    had its own heading spacing. `tests/test_one_copy.py` fails on a rule
-   that sets these for one table. */
+   that sets these for one table.
+
+   Sentence case, not capitals (DESIGN 42): the cells' own size, set
+   apart by the heading row's grey and the weight. */
 table.dtable thead th {
   height: var(--head-h);
   padding: 0 8px;
   vertical-align: middle;
-  font-size: 12px;
+  font-size: var(--t-md);
   font-weight: 600;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  color: var(--muted);
+  color: var(--ink-2);
 }
 table.dtable tbody tr:not(.secband) > :is(td, th) {
   padding-left: 8px;
@@ -743,10 +759,8 @@ table.dtable tbody tr:not(.secband) > :is(td, th) {
 }
 /* A name is not a heading, whatever the markup says. Progress's name
    cells are `<th scope="row">` -- right, the cell heads its row -- but
-   the heading look turns a person into a shout. */
+   in the heading's colour a person reads as a label. */
 table.dtable tbody tr:not(.secband) > th {
-  text-transform: none;
-  letter-spacing: 0;
   color: var(--ink);
 }
 
@@ -842,7 +856,6 @@ tr.secband.shut .bandtoggle .glyph { transform: rotate(180deg); }
 .secband-name {
   font-size: var(--t-sm);
   font-weight: 600;
-  letter-spacing: .04em;
   color: var(--ink-2);
 }
 /* The right end of the band. `margin-left: auto` puts it at the
@@ -914,8 +927,6 @@ th button.sort {
   font: inherit;
   padding: 0;
   cursor: pointer;
-  letter-spacing: inherit;
-  text-transform: inherit;
 }
 th button.sort:hover { color: var(--ink); }
 th button.sort.sorted { color: var(--accent); }
@@ -936,7 +947,6 @@ th button.sort.primary-sort { opacity: 1; font-weight: 700; }
    floats to the right end either way. */
 th.actions-head:not(:has(.sort, .nosort)) { text-align: right; }
 #roster th.actions-head { box-shadow: none; }
-th.actions-head button.act { text-transform: none; letter-spacing: 0; }
 
 /* ---- the table's own window -----------------------------------------
    A narrow window scrolls the table sideways. It used to hide the SID
@@ -1036,6 +1046,14 @@ body.tall #roster thead th {
 :is(#roster, #p-who, #progress-grid, #scan-matched) :is(td, th).pinleft2 { left: var(--pin2, 0px); }
 :is(#roster, #p-who, #progress-grid, #scan-matched) :is(td, th).pinleft3 { left: var(--pin3, 0px); }
 :is(#roster, #p-who, #progress-grid, #scan-matched) :is(td, th).pinleft4 { left: var(--pin4, 0px); }
+/* A frozen heading is a heading first: the heading row's colour, in
+   every table. The rule above paints frozen cells the rows' colour and
+   outranks each table's own heading rule, so this one names headings.
+   The Roster and Progress had each won it back with a rule of their
+   own; Print and Scans had not (DESIGN 37). */
+:is(#roster, #p-who, #progress-grid, #scan-matched) thead th:is(.pinleft, .pinleft2, .pinleft3, .pinleft4) {
+  background: var(--surface-2);
+}
 #roster td.pinright, #roster th.pinright {
   position: sticky;
   right: 0;
@@ -1181,7 +1199,7 @@ th, td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   background: var(--surface-1);
   border-color: var(--accent);
 }
-.pagetitle::placeholder { color: var(--dim); font-weight: 500; }
+.pagetitle::placeholder { font-weight: 500; }
 
 /* ---- Runs ------------------------------------------------------------
    A row that opens something. Not underlined -- the instructor's
@@ -1241,7 +1259,7 @@ td.runacts { text-align: right; }
 
    So the field matches the app and the popup matches the browser. */
 input[type="date"]::-webkit-datetime-edit { color: var(--ink); }
-input[type="date"]::-webkit-datetime-edit-text { color: var(--dim); }
+input[type="date"]::-webkit-datetime-edit-text { color: var(--muted); }
 input[type="date"]::-webkit-datetime-edit-fields-wrapper { padding: 0; }
 input[type="date"]::-webkit-datetime-edit-month-field:focus,
 input[type="date"]::-webkit-datetime-edit-day-field:focus,
@@ -1548,7 +1566,6 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   border-color: var(--dirty);
   background: color-mix(in srgb, var(--dirty) 12%, transparent);
 }
-.banner button.act { text-transform: none; }
 
 .agemark {
   display: inline-block;
@@ -1588,11 +1605,10 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   color: var(--dirty);
   margin: 4px 0 0;
 }
+/* A tag, not a heading (DESIGN 42): small and grey, in sentence case. */
 .fcard .fkind {
   float: right;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: .04em;
+  font-size: var(--t-sm);
   color: var(--muted);
   font-weight: 600;
 }
@@ -1982,6 +1998,11 @@ body.hasbar.tall main { padding-bottom: 68px; }
   z-index: 0;
 }
 .dropzone.reading::before { background: var(--accent-soft); }
+/* The words sit on that fill. The muted grey was 4.48:1 on the old
+   dark fill and 3.30:1 on this one, under the 4.5:1 text needs; the
+   main text colour is 7.74:1 (DESIGN 37.5). After `:hover` above, at
+   the same weight, so it wins while the pointer rests on it. */
+.dropzone.reading { color: var(--ink); }
 /* Done. The bar stays where it finished and loses its colour, which
    leaves it indistinguishable from the strip's own background -- so
    there is nothing to tidy away afterwards and no timer to get
@@ -2027,7 +2048,10 @@ body.hasbar.tall main { padding-bottom: 68px; }
               font-size 220ms;
 }
 .dropzone:hover .dropzone-plus { transform: scale(1.06); }
-.dropzone-say { font-size: var(--t-sm); }
+/* The body size, not the small one: it is the only thing the box
+   says, and at 12px beside a 34px circle it looked like a caption
+   (his ask, 2026-12-05). */
+.dropzone-say { font-size: var(--t-base); }
 /* The names of what was chosen, once something has been. Pushed to
    the far end rather than left beside the prompt, so a long filename
    does not shove the prompt out of the box. */
@@ -2090,11 +2114,11 @@ body.hasbar.tall main { padding-bottom: 68px; }
   max-height: 260px;
   overflow-y: auto;
 }
+/* A heading over a group of names: as a menu's (DESIGN 42). */
 .rematch-band {
-  color: var(--muted);
-  font-size: var(--t-xs);
-  letter-spacing: .04em;
-  text-transform: uppercase;
+  color: var(--ink-2);
+  font-size: var(--t-head);
+  font-weight: 600;
   padding: var(--s2) var(--s1) var(--s1);
 }
 .rematch-pick {
@@ -2302,7 +2326,8 @@ table.matched tr.nopaper .namebtn { color: var(--muted); }
 }
 .iconbtn.rematch svg { --glyph-size: 21; width: 21px; height: 21px; }
 
-.dim { color: var(--dim); }
+/* Colour only; `.muted` also sets a size. */
+.dim { color: var(--muted); }
 
 /* The handwritten name on a paper whose owner was worked out from the
    id grid. Ringed because it is the only check on that reading --
@@ -2448,7 +2473,6 @@ table.unplaced td { white-space: normal; }
   font-weight: 600;
   text-align: center;
 }
-.track > input.trackbox::placeholder { color: var(--muted); }
 .track > input.trackbox:hover { background: var(--surface-3); }
 .track > input.trackbox:focus { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
 .track > input.trackbox.on { background: var(--accent); color: var(--accent-ink); }
@@ -2594,6 +2618,20 @@ table.unplaced td { white-space: normal; }
 .jobchip-calm {
   background: var(--surface-3);
   color: var(--muted);
+}
+/* "Not back" is a chip that shows its rows (DESIGN 41): the same chip,
+   with a button's pointer and its pressed state, and no button chrome. */
+button.jobchip {
+  border: 0;
+  font: inherit;
+  font-size: var(--t-base);
+  line-height: 1;
+  cursor: pointer;
+}
+button.jobchip:hover { color: var(--ink); }
+button.jobchip[aria-pressed="true"] {
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-strong, var(--line));
 }
 
 #scan-missing h3, #scan-dupes h3, #scan-sheets-head {
@@ -3496,7 +3534,7 @@ button.act.chip:hover { border-color: var(--line-strong); }
    sit inside the hole, which the mask puts at 66% of 34px. */
 .suredial.nodial::after {
   content: "n/a";
-  color: var(--dim);
+  color: var(--muted);
   font-size: calc(var(--t-sm) * 0.78);
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -3693,21 +3731,20 @@ button.pbtn svg { width: 16px; height: 16px; --glyph-size: 16; }
   grid-template-columns: minmax(0, 1fr) auto;
   border-top: 1px solid var(--line);
 }
-/* **No padding at the top of the scroller.** The headings stick to its
-   top edge, and padding there is a strip above them that the rows
-   scrolled through -- part of the table showed above its own header.
-   The space is a margin on the first thing inside, which scrolls away
-   with it. */
+/* The room the card sits in. It does not scroll: the card does, inside
+   its own border, as the Roster's does (`body.tall .scroller`). Until
+   DESIGN 37 this was the scroller, the card ran under the settings
+   panel at its right edge, and the scrollbar sat against the panel. */
 .ptable {
-  overflow: auto;
   min-width: 0;
-  padding: 0 var(--s4) var(--s4) 0;
-  display: grid;
+  min-height: 0;
+  padding: var(--s3) var(--s4) var(--s4) 0;
+  display: flex;
+  flex-direction: column;
   gap: var(--s3);
-  align-content: start;
 }
-.ptable > :not([hidden]):first-child,
-.ptable > [hidden] + .pcard { margin-top: var(--s3); }
+/* The card above the table is its own height; the table takes the rest. */
+.ptable > .presult { flex: 0 0 auto; }
 .ppanel {
   overflow-y: auto;
   min-width: 0;
@@ -3726,11 +3763,11 @@ button.pbtn svg { width: 16px; height: 16px; --glyph-size: 16; }
   align-items: center;
   gap: var(--s2);
   min-height: 24px;
-  font-size: var(--t-xs);
-  font-weight: 700;
-  letter-spacing: .07em;
-  text-transform: uppercase;
-  color: var(--muted);
+  /* A heading over a group of settings: sentence case, a size up from
+     what it heads (DESIGN 42). */
+  font-size: var(--t-head);
+  font-weight: 600;
+  color: var(--ink-2);
 }
 .plabel button.iconbtn { margin: 0; }
 .pimport {
@@ -3802,6 +3839,16 @@ button.ppull svg { width: 16px; height: 16px; --glyph-size: 16; }
    spinner's own rotation, on the refresh glyph. */
 button.ppull.busy svg { animation: pspin .9s linear infinite; }
 @media (prefers-reduced-motion: reduce) { button.ppull.busy svg { animation: none; } }
+/* How the pull went, on the button (DESIGN 37.4): a tick for a moment,
+   or the warning colour until a pull works. */
+button.ppull.done { color: var(--accent); }
+/* Under the pointer too: the hover rule above outranks a class, and the
+   pointer is on the button just after the click that failed. */
+button.ppull.failed, button.ppull.failed:hover:not(:disabled) {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.ppullnote p { margin: var(--s1) 0 0; font-size: var(--t-sm); }
 .presponses {
   font-size: var(--t-sm);
   color: var(--muted);
@@ -3921,7 +3968,7 @@ button.ptile.pexcl {
    and read as a lesser kind of thing (his eye, 2026-11-27). */
 .ptoggles { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); }
 .ptoggles > .muted { align-self: center; }
-/* A run's files (DESIGN 30): Students, Keys, and the folder after them. */
+/* A run's files (DESIGN 30): Papers, Keys, and the folder after them. */
 .pfiles { display: inline-flex; align-items: center; gap: var(--s2); }
 button.ptoggle {
   display: inline-flex;
@@ -3947,25 +3994,18 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
 /* Answer keys is the app's one choice control, `.track.fill` (26.6). */
 
 /* ---- the table ---- */
-/* No left border: the frozen tick column draws the card's left edge
-   (`#p-who .pinleft` below). The card scrolls inside `.ptable`, so a
-   border of its own rested the frozen cells 1px in from where they
-   stick -- a slip on the first pixel of every scroll -- and then
-   scrolled away, leaving the frozen block with no edge (2026-11-28). */
-.pcard {
-  min-width: 560px;
-  border: 1px solid var(--line);
-  border-left: 0;
-  border-radius: var(--r-md);
-  background: var(--surface-1);
-}
-#p-who .pinleft, #p-who tr.paddrow td { box-shadow: inset 1px 0 0 var(--line); }
-#p-who thead th.pinleft { border-top-left-radius: var(--r-md); }
-#p-who tr.paddrow td { border-bottom-left-radius: var(--r-md); }
+/* The card is the shared `.scroller` (DESIGN 37), so its border is
+   outside what scrolls and the frozen cells stick inside it. When the
+   card sat inside a scrolling box, its left border scrolled away and
+   the tick column had to draw the edge; that is gone with it. */
 /* `auto`, against the app's `fixed` for every table: there is no colgroup
    here, and fixed gave each column the same width. `separate`, as the
    app's tables are, because Chrome ignores `sticky` in a collapsed
-   table and the headings would scroll away. */
+   table and the headings would scroll away.
+   No floor of its own: it had one, 560px, and the skills column took
+   whatever the others left of it, so a narrow window got a scrollbar
+   for empty space (his eye, DESIGN 37). Each column holds its own
+   minimum; the skills' parts theirs through `fitSkillParts`. */
 #p-who {
   width: 100%;
   table-layout: auto;
@@ -4001,10 +4041,21 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
    quiet, the heading over it too. */
 #p-who .porder { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 #p-who thead th:is(.pinleft, .pinleft2, .pinleft3, .pinleft4) { z-index: 4; }
-/* A row that will not print is faded -- but not the frozen cells by
-   opacity, or the columns scrolling under them would show through. */
-#p-who tr.poff td:not(.ptick, .pinleft2, .pinleft3, .pinleft4) { opacity: .45; }
-#p-who tr.poff td:is(.pinleft2, .pinleft3, .pinleft4) { color: var(--dim); }
+/* A row that will not print (DESIGN 43): its words in the muted grey,
+   its chips outlined and unfilled, the version box plain. Not faded:
+   opacity took its names to 3.7:1 and its number to 2.3:1. The
+   unticked box says the rest. */
+#p-who tr.poff td { color: var(--muted); }
+#p-who tr.poff .pchip {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--muted);
+}
+#p-who tr.poff select.psel {
+  background-color: transparent;
+  border-color: var(--line);
+  color: var(--muted);
+}
 /* The bands are the Roster's (`tr.secband`). Here the first cell is the
    group's tick, frozen with the column it sits in and the band's own
    grey; the name sticks just past it, at the tick's width plus the
@@ -4021,7 +4072,9 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
 .pver { display: inline-flex; align-items: center; gap: 2px; }
 /* The version is the one dropdown (`psel`, DESIGN 26.7). Moved by hand
    off the seat's letter, it carries the tint a switch has when it is on. */
-.pver .pselbox { width: 60px; }
+/* 55px: at 60 the gap between the letter and the chevron was 16px
+   against 10 and 11 at the edges (his eye, DESIGN 37). */
+.pver .pselbox { width: 55px; }
 .pver.pmoved select.psel {
   background-color: var(--accent-soft);
   border-color: var(--accent);
@@ -4039,6 +4092,8 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
   grid-template-columns: minmax(var(--pown, 0px), 3fr) minmax(var(--pall, 0px), 2fr);
   gap: var(--s2);
 }
+/* Individual hidden (DESIGN 37): one part, Everyone's. */
+#p-who.pnoown .pskills { grid-template-columns: minmax(var(--pall, 0px), 1fr); }
 /* 1px each side: the box below has a 1px border its chips sit inside. */
 .pskillhead { align-items: center; justify-items: start; padding: 0 1px; }
 .pskills {
@@ -4082,10 +4137,10 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
 .pchip.pk-excl {
   background: transparent;
   border: 1.5px dashed var(--line-strong);
-  color: var(--dim);
+  color: var(--muted);
   text-decoration: line-through;
 }
-.pnone { color: var(--dim); font-size: var(--t-sm); }
+.pnone { color: var(--muted); font-size: var(--t-sm); }
 .paddrow button.act { display: inline-flex; align-items: center; gap: 6px; }
 .paddrow button.act svg { width: 13px; height: 13px; --glyph-size: 13; }
 
@@ -4170,6 +4225,48 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
   border-radius: 0 var(--r-md) var(--r-md) 0;
 }
 #print-bar .psplit svg { width: 16px; height: 16px; --glyph-size: 16; }
+/* Not `.plabel`: that is the settings headings' small capitals. */
+#print-bar .pbuildlabel { position: relative; display: inline-flex; align-items: center;
+                          gap: 6px; font-variant-numeric: tabular-nums; }
+
+/* While it builds (DESIGN 37.6): the Scans box's look -- its grey, its
+   line, the soft fill under the words, which are the main text colour.
+   No leading edge. `--built` is the fraction, set from script. */
+#print-bar button.pbuild.pbuilding, #print-bar button.pchev.pbuilding {
+  background: var(--surface-2);
+  border-color: var(--line);
+  box-shadow: none;
+  color: var(--ink);
+  /* Disabled while it runs, but not faded: the percent is the point. */
+  opacity: 1;
+  cursor: progress;
+}
+#print-bar button.pbuild.pbuilding { overflow: hidden; justify-content: center; }
+#print-bar button.pbuild.pbuilding::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--built, 0) * 100%);
+  background: var(--accent-soft);
+  transition: width 300ms linear;
+}
+
+/* Built and current: the run's files in Build's place, in Build's
+   green, joined as Build and the chevron are. */
+.pfacebox, .pfacebox .pfiles.pface { display: contents; }
+#print-bar button.pfacebtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  font-weight: 600;
+  border-radius: 0;
+  margin-left: 1px;
+}
+#print-bar button.pfacebtn:first-child {
+  margin-left: 0;
+  border-radius: var(--r-md) 0 0 var(--r-md);
+}
 /* Blocked: still a button to press, marked, never greyed out. */
 #print-bar button.primary.pblocked {
   background: var(--surface-1);
@@ -4222,15 +4319,14 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
   padding: 4px;
 }
 .pblockers { display: grid; gap: 2px; width: 300px; padding: 6px; }
+.pmenu-line { height: 1px; margin: 4px 6px; background: var(--line); }
 .pmenu-head {
   padding: 8px 10px 4px;
-  color: var(--muted);
-  font-size: var(--t-xs);
-  font-weight: 700;
-  letter-spacing: .07em;
-  text-transform: uppercase;
+  color: var(--ink-2);
+  font-size: var(--t-head);
+  font-weight: 600;
 }
-.pmenu-empty { padding: 4px 10px 8px; color: var(--dim); font-size: var(--t-sm); }
+.pmenu-empty { padding: 4px 10px 8px; color: var(--muted); font-size: var(--t-sm); }
 .pmenu > button, .pblockers > button {
   display: flex;
   align-items: center;
