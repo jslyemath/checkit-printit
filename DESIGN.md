@@ -7489,3 +7489,33 @@ and the names on a row switched off.
    a switched-off row is faded by opacity.
 7. Not changed: disabled buttons (exempt, and faded so they read as
    unavailable); Seating's canvas, which has its own palette.
+
+## 44. One left edge in a table (agreed 2026-12-06)
+
+**His words:** "The chevron and section numbers seem wonkily placed
+compared to the header and name contents. Can we make the left
+alignment more purposeful looking?"
+
+**Measured on Demo.** A cell's text starts 8px into it. A section band
+started 12px in, and its chevron's stroke starts 3.25px inside its 13px
+box (the path begins at x = 6 of 24), so on Print and Progress the
+chevron sat 7px right of the names and the section number 25px right.
+On the Roster the names are edit boxes, whose 6px padding and 1px
+border put them 6.6px right of their own heading, "Last".
+
+1. **One edge: `--cell-x`, 8px**, the cell padding every table already
+   used, now a token. The heading's text, the cells' text and the
+   band's chevron all start on it.
+2. **The chevron's stroke starts on the edge** (his choice, A of two
+   drawn): the band's left padding is `--band-x`, `--cell-x` less the
+   chevron's own inset, and the label sticks at the same distance, so
+   it stays put when the table scrolls sideways. The section number
+   follows the chevron. B, the number on the edge and the chevron
+   after it, was not chosen: an arrow after its label is easy to miss.
+3. **An edit box reaches into its cell's padding.** Its padding and
+   border are taken back as negative margin, so its text sits on the
+   edge and the box -- the outline on hover and focus -- stays 3px
+   inside the cell. Every `td input` gets it, so a box right-aligned in
+   its cell lands on the right edge too.
+4. Held by a test of the rules' numbers, and measured on Demo on
+   Print, Progress and the Roster.

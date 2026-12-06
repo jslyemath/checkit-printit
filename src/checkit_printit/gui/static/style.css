@@ -710,6 +710,14 @@ th {
    the matched papers (`--rowart`, the confidence dial and the crops)
    and the unplaced pages (their previews). */
 :root { --row-h: 35px; --ctl-h: 26px; --head-h: 32px; }
+/* One left edge (DESIGN 44): a heading's text, a cell's, an edit box's
+   and a band's chevron all start `--cell-x` into the column. `--band-x`
+   is that edge less the chevron's own inset -- its path starts at x = 6
+   of 24, drawn 13px wide -- so the stroke, not the box, is on it. */
+:root {
+  --cell-x: 8px;
+  --band-x: calc(var(--cell-x) - 13px * 6 / 24);
+}
 table.dtable:not(.matched, .unplaced) tbody tr:not(.secband) > :is(td, th) {
   height: var(--row-h);
   padding-top: 4px;
@@ -745,15 +753,15 @@ table.dtable tbody td button.iconbtn:not(.iconbtn.tiny) {
    apart by the heading row's grey and the weight. */
 table.dtable thead th {
   height: var(--head-h);
-  padding: 0 8px;
+  padding: 0 var(--cell-x);
   vertical-align: middle;
   font-size: var(--t-md);
   font-weight: 600;
   color: var(--ink-2);
 }
 table.dtable tbody tr:not(.secband) > :is(td, th) {
-  padding-left: 8px;
-  padding-right: 8px;
+  padding-left: var(--cell-x);
+  padding-right: var(--cell-x);
   vertical-align: middle;
   font-weight: 400;
 }
@@ -817,6 +825,8 @@ tr.secband td {
   gap: var(--s2);
   width: 100%;
   padding: var(--s2) var(--s3);
+  /* The chevron's stroke on the column's edge, not 12px in (DESIGN 44). */
+  padding-left: var(--band-x);
   border: none;
   background: none;
   font: inherit;
@@ -844,7 +854,7 @@ tr.secband.shut .bandtoggle .glyph { transform: rotate(180deg); }
    position, which is what "pinned" has to mean to look deliberate. */
 .secband-label {
   position: sticky;
-  left: var(--s3);
+  left: var(--band-x);
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
@@ -882,11 +892,17 @@ tr:last-child td { border-bottom: none; }
    "Dropped" now, so the formatting was saying it twice -- and a line
    through a person's name is not a kind way to say it once. */
 
+/* An edit box reaches into its cell's padding (DESIGN 44): its padding
+   and border taken back as margin, so its text starts on the column's
+   edge, under the heading, and its outline sits 3px inside the cell.
+   The Roster's names were 6.6px right of "Last". */
 td input {
-  width: 100%;
+  width: calc(100% + 10px);
+  margin-left: -5px;
+  margin-right: -5px;
   font: inherit;
   color: inherit;
-  padding: 4px 6px;
+  padding: 4px 4px;
   border: 1px solid transparent;
   border-radius: var(--r-sm);
   background: none;
@@ -4062,7 +4078,7 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
    padding it rests on, so it does not move when the table scrolls. */
 #p-who tr.secband td { padding: 0; }   /* the button carries the padding */
 #p-who tr.secband td.pinleft { background: var(--surface-2); }
-#p-who tr.secband .secband-label { left: calc(var(--pin2, 0px) + var(--s3)); }
+#p-who tr.secband .secband-label { left: calc(var(--pin2, 0px) + var(--band-x)); }
 .pname { white-space: nowrap; }
 /* Not `display: flex`: on a <td> that stops it being a table cell, and
    the column collapsed to one letter. */
