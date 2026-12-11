@@ -2416,7 +2416,7 @@ def names_check(mode, message_file, repo):
         elif mode == "staged":
             hits, what = nameguard_mod.staged(repo, real, allow), "the staged lines"
         elif mode == "push":
-            refs = click.get_text_stream("stdin").read()
+            refs = sys.stdin.read()     # shas and ref names: ASCII
             hits, what = nameguard_mod.pushed(repo, refs, real, allow), "the commits being pushed"
         elif mode == "all":
             hits = nameguard_mod.history(repo, ["--branches", "--tags", "--remotes=origin"],

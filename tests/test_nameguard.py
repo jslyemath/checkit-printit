@@ -292,6 +292,31 @@ def test_a_message_file_is_checked_without_its_comment_lines(home, repo, tmp_pat
     assert bad.exit_code == 1
 
 
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+def test_a_push_is_read_from_stdin_without_a_deprecated_call(home, repo):
+    """`pre-push` hands the refs on stdin. Reading them once went through
+    click.get_text_stream, deprecated in Click 8.5, which printed a warning
+    on every push; with warnings as errors, that call fails this test."""
+    base = git(repo, "rev-parse", "HEAD").stdout.strip()
+    git(repo, "commit", "-q", "--allow-empty", "--no-verify", "-m", "nothing")
+    head = git(repo, "rev-parse", "HEAD").stdout.strip()
+    refs = f"refs/heads/main {head} refs/heads/main {base}\n"
+    clean = CliRunner().invoke(main, ["names", "check", "--push", "--repo", str(repo)],
+                               input=refs)
+    assert clean.exception is None, repr(clean.exception)
+    assert "the commits being pushed" in clean.output
+
+    stage(repo, "notes.md", f"{SURNAME}\n")
+    git(repo, "commit", "-q", "-m", "add", "--no-verify")
+    head = git(repo, "rev-parse", "HEAD").stdout.strip()
+    refs = f"refs/heads/main {head} refs/heads/main {base}\n"
+    bad = CliRunner().invoke(main, ["names", "check", "--push", "--repo", str(repo)],
+                             input=refs)
+    assert bad.exit_code == 1
+    assert "Nothing was committed or pushed" in bad.output
+    assert SURNAME not in bad.output
+
+
 # ------------------------------------------------- operate the control --
 
 HOOKS = pathlib.Path(__file__).resolve().parent.parent / "githooks"
