@@ -156,7 +156,8 @@ def choose_run_seed(record, seed):
 
 
 def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
-        replay=None, install_theme=True, ids=None, codes=None,
+        replay=None, install_theme=True, print_ids=None, writein_ids=None,
+        codes=None,
         keep_record=True, only=None, replace=False, rebuilt=False,
         keys_per_page=None, progress=None, as_run=None):
     """Build a class set. Returns a BuildResult; raises BuildError.
@@ -174,16 +175,16 @@ def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
     except pub_mod.PublicationError as exc:
         raise BuildError(str(exc)) from None
 
-    # `ids` and `codes` may be overridden for one build without
-    # editing the publication. None means "whatever the file says",
-    # which is why they are not plain booleans: a `False` default
-    # would turn the marks off for every caller that did not think
-    # about them, including `--replay`.
-    if ids is not None or codes is not None:
-        publication = dataclasses.replace(
-            publication,
-            ids=publication.ids if ids is None else bool(ids),
-            codes=publication.codes if codes is None else bool(codes))
+    # The id switches and `codes` may be overridden for one build
+    # without editing the publication. None means "whatever the file
+    # says", which is why they are not plain booleans: a `False`
+    # default would turn the marks off for every caller that did not
+    # think about them, including `--replay`.
+    asked = {"print_ids": print_ids, "writein_ids": writein_ids,
+             "codes": codes}
+    asked = {k: bool(v) for k, v in asked.items() if v is not None}
+    if asked:
+        publication = dataclasses.replace(publication, **asked)
 
     # Likewise keys to a page: it changes only the keys PDF, never what
     # is drawn or recorded, so one build may differ from the file.
@@ -332,7 +333,8 @@ def run(pub_path, out=None, do_compile=True, seed=None, preview=False,
                          printed_for=printed_for, roster_size=len(live),
                          rebuilt=bool(rebuilt),
                          anonymous=not publication.names
-                         and not publication.ids,
+                         and not publication.print_ids
+                         and not publication.writein_ids,
                          report={}, replayed=record is not None,
                          replay_notes=tuple(notes),
                          replay_papers=len(record["paper"]) if record else 0,

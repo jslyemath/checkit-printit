@@ -40,7 +40,8 @@ class Pub:
     """Enough of a publication for `build_handouts`."""
     student_versions = {}
     names = True
-    ids = True
+    print_ids = True
+    writein_ids = True
     codes = True
     only_students = None
     keys = False

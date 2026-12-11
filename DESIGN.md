@@ -7582,3 +7582,238 @@ border put them 6.6px right of their own heading, "Last".
    its cell lands on the right edge too.
 4. Held by a test of the rules' numbers, and measured on Demo on
    Print, Progress and the Roster.
+
+## 45. The top of a printed page: two header rows, a shorter skill header (agreed 2026-12-11)
+
+**His words:** "It shouldn't be on the keys, ever." And: "the
+instructor's name can cause the top righthand stuff to bleed into the
+ID field ... I don't want to lose the info of the semester, class, or
+instructor. And I don't like how two lines above the skill header
+causes the boilerplate to take up so much space on the paper." And,
+choosing the switches: "my original latex setup for all of this was
+meant to be easily usable without printit. It was very readable to a
+human when they chose the name or typed blank for the name ... we need
+to make sure that this doesn't lose any of the readable elegance of the
+main latex file where the names and skills are put in."
+
+### 45.1 What is wrong
+
+The page header is one row of three slots. The left holds "Name:" in a
+2.5in box; the centre holds the id (a grid of nine cells on a blank
+paper, the printed number on a named one); the right holds course and
+section, term and instructor, **with no width limit**. A long
+instructor name pushes the right slot left until it prints over the
+id. "Slye" never showed it; a 22-letter name (invented, mocked
+2026-12-11) prints "MAT 106-820" across the id number and over the
+grid.
+
+The name has the same problem from the other side: a printed name
+longer than its 2.1in budget is shrunk to fit, and the blank for a
+handwritten name is about 42mm, which a long name does not fit in.
+
+### 45.2 What was ruled out, and why
+
+- **Shrinking the course line to fit**, as the name already is. With a
+  22-letter instructor name it comes out at 7.6pt (6.2pt in the
+  footer). Clear-print guidance puts the floor at 12pt, ideally 14,
+  for every element, footers included (UKAAF; Sensory Trust); RNIB
+  calls 16 to 18 large print; APH calls nothing under 18 large print.
+  Shrinking stops the overlap by making the text unreadable to some of
+  the people reading it. The printed student name already shrinks this
+  way (9.5pt for a 22-letter name); this design ends that too.
+- **Dropping the course, term or instructor.** His call: all three
+  stay.
+- **The course line in the skill banner.** The banner is the skill's;
+  what goes in it is about the skill.
+- **The course line in the footer, or up the margin.** The footer is
+  full (code, title, version, skill, grading box), so it would have to
+  shrink; rotated margin text reads as odd and sits near where printers
+  stop printing.
+- **Fewer id cells**, printing the digits every student shares. True
+  of MAT 106's roster, not something every instructor can count on.
+- **Two header rows on top of today's banner.** The boilerplate grows
+  by a row. Ruled out by his words above -- which is what makes 45.3
+  work: the room for the second row comes out of the skill header.
+
+### 45.3 What a paper says, in `main.tex`
+
+Three commands, one rule. Each paper in `main.tex` stays four lines a
+person can write by hand:
+
+```latex
+\setname{Ottoline Thistlewaite-Pemberton}   % or Blank, or nothing
+\setsect{820}
+\setsid{800123456}
+\skillpage{W2/W2 v496}
+```
+
+| | a value | `Blank` | empty, or never called |
+|---|---|---|---|
+| `\setname` | printed | a line to write on | no "Name:" at all |
+| `\setsect` | MAT 106-820 | two rows: MAT 106 • Section: ____; one row: MAT 106 | MAT 106 |
+| `\setsid` | printed | the write-in grid | no id field |
+
+1. **`Blank` is matched by one helper** that all three call: the
+   argument lowercased, spaces at either end ignored, compared with
+   `blank`. Today `\setname` and `\setsect` each test the two spellings
+   `Blank` and `blank` themselves, so `BLANK` printed as a name.
+2. **Empty means none**, as `\date{}` does in LaTeX itself. A command
+   never called is empty, so a document written by hand that never
+   mentions an id has none -- as before ids existed. Until now it got
+   the grid, because the field defaulted on.
+3. **Why a word in the argument**, not `\setname[blank]{}` or
+   `\setname*`. An optional argument modifies the required one
+   (`\section[short]{long}`); here it would leave the required one empty
+   and pointless. A star is idiomatic for a variant, but a reader has
+   to know what it means. A value standing for a meaning has the
+   kernel's own precedent in `\date{}`, and `Blank` cannot collide: a
+   full name is never only "Blank", an id is digits, a section a
+   number.
+4. **What printit writes.** Spares: `\setsect{Blank}`. Keys, and a
+   student the roster has no section for: `\setsect{}` -- a student is
+   not asked to write a section the roster does not know. Until now
+   all three wrote `Blank`, which meant "drop it".
+
+### 45.4 The switches on Print
+
+| switch | on | off |
+|---|---|---|
+| **Print names** | the student's name | `\setname{Blank}` |
+| **Print IDs** | `\setsid{<id>}` on every paper whose student has one | not printed |
+| **Write-in IDs** | `\setsid{Blank}` on every paper whose id is not printed: spares, papers with Print IDs off, students the roster has no id for | `\setsid{}` |
+| **Scan code** | the code | `\usepackage[noqrcode]{printit}` |
+
+"Names" becomes "Print names" and "ID field" splits in two; his
+choice of labels, 2026-12-11. Two switches rather than one of three
+states, because "printed where known" and "written in elsewhere" are
+independent: on together, a student's paper prints the id and a spare
+asks for it.
+
+**The package options.** `noqrcode` replaces `nocode`, which did not
+say what it turned off. `noid` goes: `\setsid{}` on each paper says
+it. An option the theme does not know **stops the compile** with a
+message. Until now `\DeclareOption*{}` ignored it, so a misspelt
+`noqrcod` printed the code. The whole-document `\cipidfalse` and
+`\cipcodeonfalse` lines leave `main.tex`.
+
+**Older printit is not supported** (his words, 2026-12-11: the MAT 106
+semester has concluded and nothing from it will be reprinted). The
+`\providecommand` block in `main.tex`'s preamble, kept so an older
+theme could compile a newer `main.tex`, moves into the theme.
+`main.tex` is then the class line, the package line, the course
+details and the papers.
+
+**printit refuses to build against an older theme** (agreed
+2026-12-11). Each bank keeps its own copy of `printit.sty`, replaced
+only by `install --force`, so a bank installed before this change
+still has the old one. The build stops before compiling and says so,
+naming the command, rather than failing halfway through LaTeX or
+printing papers in the old layout.
+
+### 45.5 The header
+
+Chosen from five skill-header designs drawn as whole pages
+(2026-12-11): a block beside the description (chosen), a tab in the
+margin, a chip with a rule, a folder tab, the slug in the page header.
+
+1. **Two rows on a paper's first sheet that has an id field** -- a
+   number or the grid. Left: "Name:" over "ID:". Right: course and
+   section over term • instructor. Bottom-aligned, nothing in the
+   centre. The name gets the width the right column does not use: in
+   the mock, 4in for a printed name and a 3.55in line for a written
+   one, so a 22-letter name prints at full size and a handwritten one
+   fits.
+2. **One row everywhere else** -- a first sheet with no id field, and
+   every later sheet of a skill, whatever the first had (his words:
+   "Headers beyond the first page can always default to the
+   single-line setup"). The row is today's, with the centre slot gone.
+   A printed name too long for what the course line leaves is shrunk
+   to fit, as today (his call, 2026-12-11: "The course name shouldn't
+   ever be long enough for anyone to force the name to be THAT
+   small"). With the id gone from the centre the name has the whole
+   width the course line does not use, so shrinking is rarer than it
+   was.
+3. **One size.** Every word of both rows is the body size; only a
+   printed student name is larger (`\large`), as today. Measured on
+   the mock's PDF: 11.96pt for "Name:", "ID:", the course, the
+   section, the term and the instructor; 14.35pt for the printed name.
+   Nothing in the header is shrunk below that.
+4. **The second row is set at the top of the body**, by
+   `\skillheader`, not in the running header. LaTeX's header height is
+   one number for the whole document, so a header that is sometimes two
+   rows would reserve two rows on every page. In the body it costs only
+   the pages that have it, and since `\skillheader` runs once per
+   skill, "first sheet only" comes with it. It looks the same as a
+   header row.
+5. **The skill header is one row.** The slug, white and bold, sits in
+   a block of the skill's colour at the left; the description sits
+   beside it on the skill's tint, ragged right, in the same frame. The
+   block is exactly as wide as the slug: `\sbox` measures the slug as
+   it prints and the left half of the box is set to `\wd` of it. The
+   same with one header row or two.
+6. **One length sets the space either side of the slug**, `\skPad`,
+   3.5mm, whatever the slug's width. Left: the frame and the box's
+   left padding add up to it. Right: half the gap between the halves,
+   because the colour changes in the gap's middle; the description
+   starts the same distance past the seam. `boxsep` is 0, because
+   tcolorbox otherwise adds it inside the frame on every side, unseen;
+   the top, bottom and right padding carry that millimetre by hand.
+   Measured on the rendered page: 3.89 / 3.89mm for FCP, 4.11 / 3.81mm
+   for W2 (the 0.3mm is the letters' own side bearings, which TeX does
+   not see).
+7. **A skill's long title leads its description**, bold, in the
+   description's own grey: "**Fundamentals Checkpoint:** I can ...".
+   The block holds the slug, so every block is small and the same
+   height. Until now FCP's banner held the title instead. First built in
+   the skill's colour; bold Red on Red's tint measured 3.1:1, under the
+   4.5:1 bold text this size needs, and he chose the grey (2026-12-11),
+   6.4:1 or better on every tint.
+8. **The total does not grow.** Two header rows and the one-row skill
+   header: W2's first line of instructions starts 2.13in from the top
+   of the page, against 2.20in today. With one header row it starts
+   higher still.
+9. **Never an id on a key** (built 2026-12-11, uncommitted). A key
+   belongs to nobody. `\scheadid` tests `anstoggle`, the switch that
+   makes a page a key, so it holds for a key written by hand as well as
+   printit's. `test_a_key_has_no_id_field` reads the PDF and the page
+   index: a key page has neither the text nor an id mark; a student
+   page has both. With 45.3, printit writes `\setsid{}` for keys
+   anyway; the test in the theme stays for the key written by hand.
+
+### 45.6 Not changed
+
+The footer; the grid's cells and lengths (`\cipidgrid`); how a page
+records where its marks are (`\cipmark`); the scan reader, which reads
+the grid only on a paper with no student in the page index and only
+when the code was read (`scans._cuts`) -- a printed id is for people,
+and there is no fallback to it when the code is unreadable.
+
+### 45.7 To check when built
+
+- **The scan reader still finds the grid.** `scans.id_grid` searches
+  about 2mm above and below where the grid is predicted, and takes the
+  long rule nearest the prediction. The name's line is now a row
+  above, about 8mm away, and no longer meets the grid's bottom rule, so
+  the search should not reach it -- to be shown on a printed and
+  scanned page, not assumed. The grid is in the body now, not the
+  header; `\cipmark` records where it is either way.
+- **The assessment builder** (section 6b) uses `\skillheader`; it
+  changes with the theme.
+- **Every colour a bank uses** for a skill, white on its block and
+  dark text on its tint, measured for contrast before it ships.
+- **`main.tex` read as a person would**, for every combination of the
+  four switches: each paper four lines, nothing in the preamble a hand
+  writer would not write.
+- **A theme written by hand against** -- `\setname{Blank}` with no
+  `\setsid`, as his own documents were -- compiles to the one-row
+  header with no id.
+
+### 45.8 Built (2026-12-11), and what is left
+
+Built as written, uncommitted; the theme is `v45`. One number was
+settled by measuring: an 8pt gap under the second row, without which
+it sat 21pt above the skill box against 31pt under a one-row header.
+With it the instructions start 2.13in down, as in the mock.
+
+Left: the grid on a printed and scanned page (45.7's first check),
+a roadmap row.

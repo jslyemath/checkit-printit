@@ -43,8 +43,9 @@ FULL = {
     # Every key of DEFAULTS, at a value that is not its default. `ids`
     # and `codes` were once missing, and `save_draft` never wrote them:
     # unticking either in the app reached nothing, because the build
-    # reads the draft back from disk (2026-11-17).
-    "ids": False, "codes": False,
+    # reads the draft back from disk (2026-11-17). `ids` became two in
+    # DESIGN 45.4.
+    "print_ids": False, "writein_ids": False, "codes": False,
     "who": "these", "only": ["806001"],
     "import_from": "2026-09-30",
     "default_when_missing": ["D1"],

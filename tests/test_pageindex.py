@@ -262,13 +262,11 @@ class TestWhatTheDocumentDeclares:
         tex = self.main_tex(keys={"copies": 1, "versions": [("AD", 607)]})
         assert r"\setkind{key}" in tex
 
-    def test_an_older_theme_still_compiles(self):
-        """The bank's printit.sty is only replaced by `install
-        --force`, which is the instructor's call, so the next build may
-        well run one that has never heard of \\setkind. A bare call
-        would be an undefined control sequence in the middle of a print
-        job."""
-        assert r"\providecommand{\setkind}[1]{}" in self.main_tex()
+    def test_main_tex_carries_no_fallback_for_an_older_theme(self):
+        """DESIGN 45.4: an older theme is refused before anything is
+        compiled (`theme.load`), so main.tex no longer carries
+        \\providecommand stand-ins for what one might lack."""
+        assert r"\providecommand" not in self.main_tex()
 
 
 # --------------------------------------------------------- what TeX writes --
@@ -388,6 +386,21 @@ class TestWhatACompileWrites:
         assert all(not p.sid for p in keys)
         assert all(not p.gradable for p in keys)
 
+    def test_a_key_has_no_id_field(self, compiled):
+        """His words, 2026-12-11: the ID "shouldn't be on the keys, ever".
+        Read off the PDF, not the source: no "ID:" on a key page, and no
+        id mark in the index for one, while every student page has both."""
+        pdfium = pytest.importorskip("pypdfium2")
+        pdf = pdfium.PdfDocument(os.path.join(compiled, "main.pdf"))
+        index = pageindex.load(compiled)
+        kinds = {}
+        for n, p in index.pages.items():
+            text = pdf[n - 1].get_textpage().get_text_range()
+            kinds.setdefault(p.kind, []).append(("ID:" in text, "id" in p.marks))
+        assert kinds["key"] and kinds["student"]
+        assert all(pair == (False, False) for pair in kinds["key"]), kinds["key"]
+        assert all(pair == (True, True) for pair in kinds["student"])
+
     def test_a_padding_page_is_a_gap_and_not_a_line(self, compiled):
         """The whole reason the index is written from the footer.
         \\preparefornextstudent pads under \\pagestyle{empty}, which has
@@ -438,14 +451,16 @@ class TestWhatACompileWrites:
             assert not zxingcpp.read_barcodes(image), \
                 f"page {n} still carries a code"
 
-    def test_every_page_records_a_name_and_an_id(self, compiled):
+    def test_every_paper_records_a_name_and_an_id(self, compiled):
         """A blank-name run writes both by hand, and both get cropped
         and shown during review -- two independent reads of who the
-        paper belongs to."""
+        paper belongs to. A key belongs to nobody and has no id field
+        (`test_a_key_has_no_id_field`), so it has a name and no id."""
         index = pageindex.load(compiled)
         for entry in index.pages.values():
             assert "name" in entry.marks, f"page {entry.page} has no name"
-            assert "id" in entry.marks, f"page {entry.page} has no id"
+            if entry.kind != "key":
+                assert "id" in entry.marks, f"page {entry.page} has no id"
 
     def test_the_three_marks_measure_three_different_things(self, compiled):
         """A name, nine digits and a 20pt square are not the same

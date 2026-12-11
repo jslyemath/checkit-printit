@@ -1,26 +1,58 @@
-\ProvidesPackage{printit}
+\ProvidesPackage{printit}[2026/12/11 v45 printit theme]
+% The number after `v` is this theme's version, and printit reads it: a
+% bank's copy older than the one printit ships is refused before
+% anything compiles, naming `install --force`, because main.tex is
+% written for this one (DESIGN 45.4). Raise it whenever main.tex starts
+% relying on something new in this file.
 
 % ---------------------------------------------------------------------
-% Options, for a document written by hand rather than by printit.
+% One option, for a document written by hand rather than by printit.
 %
-%   \usepackage[noid]{printit}     no id field in the header
-%   \usepackage[nocode]{printit}   never draw the footer code
+%   \usepackage[noqrcode]{printit}   never draw the footer code
 %
-% Neither is needed for an ordinary hand-written assessment. The code
-% already draws nothing unless \setrunid has been called, which
-% only printit does, so `nocode` is for the case where printit built
-% the run and the symbol is still not wanted. The id field *is* on by
-% default, because a line of boxes to write a student number into is
-% worth having whoever made the page.
+% Not needed for an ordinary hand-written assessment: the code draws
+% nothing unless \setrunid has been called, which only printit does. It
+% is for a run printit built where the symbol is still not wanted.
 %
-% The underlying switches are \cipidfalse and \cipcodeonfalse, and
-% either can be used in a preamble instead of the option.
-\newif\ifcipid\cipidtrue
+% Whether a paper has an id field is said on the paper, by \setsid,
+% not here.
+%
+% An option this file does not know stops the compile. It used to be
+% ignored, so a misspelt `noqrcod` printed the code without a word.
 \newif\ifcipcodeon\cipcodeontrue
-\DeclareOption{noid}{\cipidfalse}
-\DeclareOption{nocode}{\cipcodeonfalse}
-\DeclareOption*{}
+\DeclareOption{noqrcode}{\cipcodeonfalse}
+\DeclareOption*{\PackageError{printit}{Unknown option `\CurrentOption'}%
+  {The one option printit knows is noqrcode. An id field is asked for
+   on each paper, with \string\setsid.}}
 \ProcessOptions\relax
+
+% ---------------------------------------------------------------------
+% \setname, \setsect and \setsid read their argument the same way, and
+% this is the one place that says how (DESIGN 45.3):
+%
+%   empty, or only spaces      none: no field at all, as \date{} is no date
+%   Blank, in any case,        a space to write it in
+%     spaces either side ignored
+%   anything else              the value, printed
+%
+%   \cipwhich{<argument>}{<if none>}{<if Blank>}{<if a value>}
+%
+% `\tl_trim_spaces:n` hands back its result protected from further
+% expansion, so a name holding \& or an accent is compared as written
+% and never expanded on the way.
+\ExplSyntaxOn
+\str_new:N \l__cip_word_str
+\NewDocumentCommand{\cipwhich}{m +m +m +m}
+  {
+    \tl_if_blank:nTF {#1} {#2}
+      {
+        \str_set:Nx \l__cip_word_str { \tl_trim_spaces:n {#1} }
+        \str_if_eq:eeTF
+          { \exp_args:NV \str_casefold:n \l__cip_word_str } { blank }
+          {#3} {#4}
+      }
+  }
+\ExplSyntaxOff
 
 \usepackage[T1]{fontenc}
 
@@ -369,17 +401,21 @@ title=#2,#1}
   \fi
   \immediate\write\cipindex{run*#1}}
 
-% Either mark can be turned off for a run. Both default **on**: a
-% document that says nothing about them is an older one, and printing
-% less than it asked for is the worse way to be wrong.
+% The id. \setsid takes the student's id, `Blank` for the grid a
+% student writes one into, or nothing for no id field at all -- the
+% same three as \setname and \setsect, read by \cipwhich. A document
+% that never calls it has none, as before ids existed.
 %
-% `\ifcipid` covers the whole id field, label included -- a bare
-% "ID:" with nothing after it is worse than no id at all. Both
-% switches are declared at the top of this file, with the package
-% options that set them.
-
+% \cipsid is the id itself, empty unless one was given: it goes into
+% the page index, where empty means "nobody yet". \cipsidis says which
+% of the three this paper asked for.
 \newcommand{\cipsid}{}
-\newcommand{\setsid}[1]{\renewcommand{\cipsid}{#1}}
+\newcommand{\cipsidis}{none}
+\newcommand{\setsid}[1]{%
+  \cipwhich{#1}%
+    {\renewcommand{\cipsid}{}\renewcommand{\cipsidis}{none}}%
+    {\renewcommand{\cipsid}{}\renewcommand{\cipsidis}{blank}}%
+    {\renewcommand{\cipsid}{#1}\renewcommand{\cipsidis}{value}}}
 
 % Which sheet of the current skill this is. Reset by \skillheader,
 % which runs once at the top of every skill, and stepped in the footer,
@@ -567,24 +603,59 @@ title=#2,#1}
 % for exactly that case.
 \newcommand{\cippayload}{C1-\runid-\thepage}
 
-% --- Updated Skill macros ---
+% ---------------------------------------------------------------------
+% The skill header (DESIGN 45.5)
 \newcommand\currentskill{}
-
-% 1. The box now accepts an optional color [#1] and the title {#2}
-\newtcolorbox{skill}[2][scCOLOR]{%
-    before skip balanced=0pt,
-    after skip balanced=12pt,
-    boxrule=0.7mm,
-    colback=#1!15!white,
-    colframe=#1,
-    title=\protect\section{#2},
-    fontupper=\sffamily\color{darkergray},
-    fonttitle=\color{white}
-}
-
 \newcommand{\gdefcurrentskill}[1]{\gdef\currentskill{#1}}
 
-% 2. This environment now looks up the stored color for the slug
+% One row: the slug, white and bold, in a block of the skill's colour,
+% and beside it, in the same frame, what the box holds -- the skill's
+% description -- on the skill's tint.
+%
+%   \begin{skill}[<colour>]{<slug>} <description> \end{skill}
+%
+% The block is exactly as wide as the slug: \sbox measures the slug as
+% it prints, and `lefthand width` is that width. One length, \skPad,
+% is the room either side of it, whatever the slug's width:
+%   - left, the frame (0.7mm) plus the box's left padding;
+%   - right, half the gap between the two halves, because the colour
+%     changes in the gap's middle; the description starts the same
+%     distance past that seam.
+% `boxsep` is 0 because tcolorbox otherwise adds it inside the frame on
+% every side, unseen: with it, the slug's two sides measured 5.1mm and
+% 3.8mm. The top, bottom and right padding carry that millimetre by
+% hand.
+%
+% `bicolor`, not `enhanced`: the enhanced skin does not paint the lower
+% half's colour, and the description sat on the block's colour.
+\newlength{\skPad}
+\setlength{\skPad}{3.5mm}
+\newcommand{\cipslugfont}{\large\sffamily\bfseries\color{white}}
+\newsavebox{\cipslugbox}
+\tcbset{cipskill/.style={%
+    bicolor, sidebyside, sidebyside gap=2\skPad,
+    sidebyside align=center seam, lefthand width=\wd\cipslugbox,
+    colframe=#1, colback=#1, colbacklower=#1!15!white,
+    boxrule=0.7mm, boxsep=0pt, arc=1.2mm,
+    left=\dimexpr\skPad-0.7mm\relax, right=4mm, top=2.4mm, bottom=2.4mm,
+    before skip balanced=0pt, after skip balanced=10pt,
+    fontlower=\sffamily\color{darkergray}\raggedright}}
+
+% A PDF bookmark per skill, under the paper's (which \setname makes).
+% The box's title used to be a \section, and the bookmark was the one
+% thing the \section was still doing. The counter keeps every anchor
+% distinct across a document holding every student's paper.
+\newcounter{cipskillmark}
+\newenvironment{skill}[2][scCOLOR]{%
+    \stepcounter{cipskillmark}%
+    \pdfbookmark[1]{#2}{cipskill.\arabic{cipskillmark}}%
+    \sbox{\cipslugbox}{\cipslugfont #2}%
+    \begin{tcolorbox}[cipskill=#1]\usebox{\cipslugbox}\tcblower
+}{%
+    \end{tcolorbox}%
+}
+
+% The same box, its colour looked up from the slug.
 \newenvironment{skillbox}[1]{%
     \gdefcurrentskill{#1}%
     \begin{skill}[\getskillcolor{#1}]{\currentskill}%
@@ -592,44 +663,65 @@ title=#2,#1}
     \end{skill}%
 }
 
-% 3. This command now handles 3 arguments: [Color], {Slug}, {Description}
+% [Colour], {Slug}, {Description}
 \newcommand{\setskilldesc}[3][scCOLOR]{%
   \pgfkeyssetvalue{/skills_dict/#2/desc}{#3}%
   \pgfkeyssetvalue{/skills_dict/#2/color}{#1}%
 }
 
-% 4. Helper macros to get the two different pieces of data
 \newcommand{\getskilldesc}[1]{\pgfkeysvalueof{/skills_dict/#1/desc}}
 \newcommand{\getskillcolor}[1]{\pgfkeysvalueof{/skills_dict/#1/color}}
 
-% 5. Load the descriptions (now that the macros above are defined)
+% Load the descriptions (now that the macros above are defined)
 \input{Skill Descriptions.tex}
 
-% 6. The main header command pulls the description using the new /desc path
+% \skillheader{SLUG}                the slug in the block, the description
+%                                   beside it
+% \skillheader[Longer Name]{SLUG}   the same, the description led by
+%                                   "Longer Name:" in bold
 %
-% \skillheader{SLUG}                  box titled SLUG, footer says SLUG
-% \skillheader[Longer Name]{SLUG}     box titled "Longer Name", footer SLUG
+% The title is in the description's own grey, not the skill's colour:
+% bold Red on Red's tint measured 3.1:1, under the 4.5:1 bold text at
+% this size needs, and the grey is 6.4:1 or better on every tint (his
+% call, 2026-12-11).
+% FCP is why there is an optional argument. Its title is "Fundamentals
+% Checkpoint" while the footer says FCP, because the footer is what a
+% student writes on their paper and what the grade is recorded against.
+% The title used to replace the slug in the banner; now the block always
+% holds the slug, so every block is small and the same height, and the
+% title leads the description instead.
 %
-% The two are the same thing for almost every skill, which is why they were one
-% argument. FCP is the exception: the box has to read "Fundamentals Checkpoint"
-% while the footer stays FCP, because the footer is what a student writes on
-% their paper and what the grade is recorded against. \currentskill therefore
-% keeps the slug, and only the printed title moves.
+% It runs once per skill, at the top of the skill's first sheet, so it
+% is also where that sheet's second header row is set: \cipsecondrow.
 \NewDocumentCommand{\skillheader}{o m}{%
     \gdefcurrentskill{#2}%
     \setcounter{cipsheet}{0}%
-    \begin{skill}[\getskillcolor{#2}]{\IfNoValueTF{#1}{#2}{#1}}%
+    \cipsecondrow
+    \begin{skill}[\getskillcolor{#2}]{#2}%
+        \IfValueT{#1}{{\bfseries #1:}\ }%
         \getskilldesc{#2}%
     \end{skill}%
 }
 
 % For compatibility with older skill files
 \newenvironment{setskill}[1]{%
-    \gdefcurrentskill{#1}\setcounter{cipsheet}{0}%
+    \gdefcurrentskill{#1}\setcounter{cipsheet}{0}\cipsecondrow
     \begin{skill}{\currentskill}}{\end{skill}}
 
 % Adds a newpage to separate skills
 \newcommand{\skillpage}[1]{\input{#1}\newpage}
+
+% What a skill rendered from SpaTeXt arrives wrapped in (spatext.py).
+% They were in main.tex's preamble, as \providecommand so a theme could
+% override them; they are the theme's now (DESIGN 45.4).
+%
+% \stxOuttro uses \color inside a group rather than \ans, which wraps
+% its argument in \textcolor -- and \textcolor is not long, so an answer
+% ending in a blank line ends the paragraph before the command
+% completes. Rendered outtros routinely do.
+\newcommand{\stxKnowl}[1]{#1}
+\newcommand{\stxTitle}[1]{#1}
+\newcommand{\stxOuttro}[1]{\ifanstoggle{\color{scCOLOR}#1}\fi}
 
 % What the footer calls, once per page. Three jobs in a fixed order,
 % and the order is the point: the sheet is counted and the index line
@@ -754,62 +846,119 @@ title=#2,#1}
 \pagestyle{fancy}
 \usepackage[bottom]{footmisc}
 
-% Named once so a second page style can reuse them rather than restate them.
-% Whatever \setsect last set, appended to the course: "-800", or nothing.
-\newcommand{\scsection}{}
-\makeatletter
-% Each gap was \hspace{5pt} *plus* a literal word space -- about
-% 8.3pt. The spaces are gone and the 5pt stays, which closes the
-% three parts up by about a third without changing the rhythm.
-\newcommand{\scheadright}{\sffamily\color{darkgray} \@acadclass{}\scsection\hspace{5pt}\textbullet{}\hspace{5pt}\@date\hspace{5pt}\textbullet{}\hspace{5pt}\@author}
-\makeatother
-% Whatever \setname last set; a ruled blank until it is called.
-\newcommand{\scname}{\underline{\large\phantom{Blank}\hspace{1.25in}}}
+% ---------------------------------------------------------------------
+% The page header (DESIGN 45.5).
+%
+% One row on most pages:
+%
+%     Name: ____________                  MAT 106-820 * Fall 26 * Slye
+%
+% Two on the first sheet of a skill whose paper has an id field -- a
+% printed id or the grid to write one in:
+%
+%     Name: ____________                                   MAT 106-820
+%     ID: [ ][ ][ ][ ][ ][ ][ ][ ][ ]                    Fall 26 * Slye
+%
+% The first row is the running header. The second is set by
+% \skillheader at the top of the body (\cipsecondrow below): LaTeX's
+% header height is one number for the whole document, so a header that
+% is sometimes two rows would reserve two on every page. In the body it
+% costs only the sheets that have it, and \skillheader runs once per
+% skill, so "first sheet only" comes with it. Every later sheet has one
+% row and no id, whatever page style it uses.
+%
+% Every word of both rows is the body size; only a printed name is
+% \large. The course line is never shrunk (DESIGN 45.2). It was what ran
+% into the id when an instructor's name was long, and shrunk to fit it
+% came out at 7.6pt.
+%
+% Each gap is 5pt either side of the bullet, with no word space.
+\newcommand{\cipsep}{\hspace{5pt}\textbullet{}\hspace{5pt}}
 
-% The name has a budget, because the id is centred and so starts
-% at a fixed place whatever the name does. Past the budget the
-% name is scaled to fit instead of running into "ID:".
+% What \setname and \setsect last set, and which of the three each was.
+\newcommand{\scname}{}
+\newcommand{\cipnameis}{none}
+\newcommand{\scsection}{}
+\newcommand{\cipsectis}{none}
+
+% True on a sheet whose second row \skillheader has set, and cleared as
+% each page ships, so the sheets after it have one row.
 %
-% 2.1in, chosen by measuring the ink rather than the boxes. The gap
-% that matters is from the end of the name to the word "ID:", and
-% the `name` and `id` marks do not include that label -- reading the
-% gap between them said a 27-character name cleared by 0.10in while
-% the render showed it touching.
+% It is set when \skillheader is read, so it belongs to the page being
+% built then. That is the right page because every skill starts one:
+% \skillpage ends in \newpage, which ships the previous page before the
+% next skill is read.
+\newif\ifciptworows
+\AddToHook{shipout/after}{\global\ciptworowsfalse}
+
+\makeatletter
+% The course line. On two rows only the course and section are here,
+% and a paper that asks for its section (\setsect{Blank}) gets a line
+% to write it on. On one row there is no room for that line, and the
+% section is simply left off.
+\newcommand{\scheadright}{\sffamily\color{darkgray}%
+  \@acadclass{}\scsection
+  \ifciptworows
+    \ifthenelse{\equal{\cipsectis}{blank}}%
+      {\cipsep Section: \underline{\vphantom{Blank}\hspace{0.75in}}}{}%
+  \else
+    \cipsep\@date\cipsep\@author
+  \fi}
+
+% The name has what the course line leaves: the header's width, less
+% the right side, less "Name:", less a gap of \cipheadgap. A printed
+% name longer than that is scaled to fit -- rarer now the id is not in
+% the centre, and on his call (2026-12-11) the course line is never
+% long enough to make it small. Shrinking only on demand: scaling every
+% name to a fixed width would make the short ones enormous.
 %
-% Measured in ink columns, the name-to-"ID:" gap is:
-%
-%        name   budget 2.25in   budget 2.1in
-%    22 chars         0.34in         0.34in   (not shrunk either way)
-%    27 chars         0.16in         0.31in
-%    blank            0.30in         0.30in
-%
-% So 2.1in leaves every case about a third of an inch, and leaves
-% the longest name on either roster -- 22 characters -- at full
-% size. Only longer ones are scaled, and only by what it takes.
-%
-% Shrinking on demand rather than always: scaling every name to a
-% fixed width would make the short ones enormous.
+% A line to write a name on fills the same room, up to \cipblankmax.
+% It used to be about 42mm, which a long name does not fit in.
 \newlength{\cipnamebudget}
-\setlength{\cipnamebudget}{2.1in}
+\newlength{\cipheadgap}
+\setlength{\cipheadgap}{0.3in}
+\newlength{\cipblankmax}
+\setlength{\cipblankmax}{3.5in}
+\newlength{\cipblankw}
+\newsavebox{\cipheadrbox}
 \newsavebox{\cipnamefit}
+\newcommand{\cipnamelabel}{Name: }
+\newcommand{\cipnameline}{\underline{\large\vphantom{Blank}\hspace{\cipblankw}}}
 \newcommand{\cipfittedname}{%
+  \sbox{\cipheadrbox}{\scheadright}%
+  \sbox{\cipnamefit}{\sffamily\cipnamelabel}%
+  \setlength{\cipnamebudget}{\dimexpr\headwidth-\wd\cipheadrbox
+    -\cipheadgap-\wd\cipnamefit\relax}%
+  \ifdim\cipnamebudget<\cipblankmax
+    \setlength{\cipblankw}{\cipnamebudget}%
+  \else
+    \setlength{\cipblankw}{\cipblankmax}%
+  \fi
   \sbox{\cipnamefit}{\scname}%
   \ifdim\wd\cipnamefit>\cipnamebudget
     \resizebox{\cipnamebudget}{!}{\scname}%
   \else\scname\fi}
+
+% `\scname` expands to `\large <name>`, and a size command leaks to the
+% end of its group -- which here is the whole header. The braces around
+% the mark scope it.
+\newcommand{\scheadleft}{%
+  \ifthenelse{\equal{\cipnameis}{none}}{}{%
+    \sffamily\color{darkgray}\cipnamelabel{\cipmark{name}{\cipfittedname}}}}
+
 % One box per digit. Separated digits are the most reliable
 % handwriting there is, and this is the only handwriting the system
-% has to read -- so it is worth the width. Filled when the run knows
-% the student, empty to be written in when it does not, which is what
-% lets an unnamed spare be graded at all.
-\makeatletter
-% One box per character. `\@tfor` walks the digits, so the whole block
-% has to be defined with `@` a letter -- not merely used inside one
-% pair of \makeatletter, which is how the first attempt defined
-% `\@ tfor` and failed at the first named student.
-% One grid of nine cells, drawn only when nobody has filled the id
-% in. A faint ruled array rather than nine black boxes: it is a place
-% to write, not a thing to read, and at the weight of the boxes it
+% has to read -- so it is worth the width. Drawn when the paper asks
+% for an id to be written in, which is what lets an unnamed spare be
+% graded at all.
+%
+% `\@tfor` walks the digits, so the whole block has to be defined with
+% `@` a letter -- not merely used inside one pair of \makeatletter,
+% which is how the first attempt defined `\@ tfor` and failed at the
+% first named student.
+%
+% A faint ruled array rather than nine black boxes: it is a place to
+% write, not a thing to read, and at the weight of the boxes it
 % replaced it competed with the student's own name.
 %
 % 4.4mm cells. The first version used 1.5ex -- about 1.3mm -- which
@@ -818,11 +967,11 @@ title=#2,#1}
 \newlength{\cipcell}
 \setlength{\cipcell}{4.4mm}
 \newcommand{\cipidgrid}{%
-  % Lowered 1.80pt so the grid's bottom rule meets the blank name's
-  % underline. `\underline` draws below the baseline and a
-  % `\framebox` stands on it, so they start a rule's-worth apart and
-  % no amount of sizing brings them together. Measured off a 600dpi
-  % render of this very header; see `align_check.py` in the notes.
+  % Lowered 1.80pt. That was to make the grid's bottom rule meet the
+  % blank name's underline when the two shared a row (measured off a
+  % 600dpi render; `align_check.py` in the notes). Since DESIGN 45 the
+  % grid has a row of its own; the lowering is kept so the grid sits on
+  % its line as it always has.
   \raisebox{-1.80pt}{%
   \begingroup
   \color{black!30}%
@@ -835,32 +984,33 @@ title=#2,#1}
   }%
   \endgroup}}
 
-% When the run knows the student the id is simply printed, at the
-% size of everything else on this line. It is a fact about the paper,
-% not a blank: boxes around a number nobody has to write are noise,
-% and the instructor asked for them only in the empty case.
+% A known id is simply printed, at the size of everything else on its
+% row. It is a fact about the paper, not a blank: boxes around a number
+% nobody has to write are noise.
 \newcommand{\cipidfield}{%
-  \ifx\cipsid\empty\cipidgrid\else\cipsid\fi}
+  \ifthenelse{\equal{\cipsidis}{value}}{\cipsid}{\cipidgrid}}
 
-% The blank name rule shortens when the grid is shown, because the
-% two together at full width push the course and date off the line.
-% `\scname` expands to `\large <name>`, and a size command leaks to
-% the end of its group -- which here is the whole header. So the id
-% came out at name size. The braces scope it, and the id then sits at
-% the size of "Name:" and "MAT 106-820" either side of it.
-% Three slots, not two. The id used to follow the name, so it sat
-% at a different place on every page and in a different place again
-% on a blank run -- which is what read as clunky. fancyhdr's centre
-% slot was empty, and it centres on the head regardless of what the
-% other two hold, so both kinds of id now land identically.
-\newcommand{\scheadleft}{%
-  \makebox[2.5in][l]{\sffamily\color{darkgray} Name: %
-    {\cipmark{name}{\cipfittedname}}}}
-\newcommand{\scheadid}{%
-  \ifcipid\sffamily\color{darkgray} ID: \cipmark{id}{\cipidfield}\fi}
+% The second row: the id at the left, term and instructor at the right.
+% Only when the paper has an id field, and never on a key (his words,
+% 2026-12-11: "It shouldn't be on the keys, ever"). A key belongs to
+% nobody, so there is no id to print and none to write. Tested on the
+% switch that makes a page a key, so it holds for a key written by hand
+% against this theme as well as for printit's.
+% 8pt below it: without it the row sat 21pt above the skill box against
+% 31pt under a one-row header, and read as part of the box. With it the
+% instructions start 2.13in down the page, as in the mock he chose
+% (2.20in before DESIGN 45).
+\newlength{\cipsecondrowgap}
+\setlength{\cipsecondrowgap}{8pt}
+\newcommand{\cipsecondrow}{%
+  \ifthenelse{\boolean{anstoggle} \OR \equal{\cipsidis}{none}}{}{%
+    \global\ciptworowstrue
+    \par\noindent
+    {\sffamily\color{darkgray}ID: \cipmark{id}{\cipidfield}%
+      \hfill\@date\cipsep\@author}\par
+    \vspace{\cipsecondrowgap}}}
 \makeatother
 
-\fancyhead[C]{\scheadid}
 \fancyhead[R]{\scheadright}
 \fancyhead[L]{\scheadleft}
 % Titles are long and carry a date -- "Skill Checkpoint Redo
@@ -910,7 +1060,6 @@ title=#2,#1}
 \fancypagestyle{skillcontinued}{%
     \fancyhf{}%
     \renewcommand{\headrulewidth}{0pt}%
-    \fancyhead[C]{\scheadid}%
     \fancyhead[R]{\scheadright}%
     \fancyhead[L]{\scheadleft}%
     % A continued sheet carries the code too -- it is the sheet that
@@ -929,25 +1078,32 @@ title=#2,#1}
 \makeatother
 }
 
-% Changes the name itself rather than the header that shows it, so every page
-% style renders the same one. Redefining \fancyhead[L] here would set the name
-% for the `fancy` style alone, and a continued sheet -- which uses its own style
-% -- would come out with a blank rule where the student's name should be.
+% \setname, \setsect and \setsid each take a value, `Blank`, or nothing
+% (\cipwhich, near the top of this file). They change what the header
+% shows rather than the header, so every page style renders the same
+% paper. Redefining \fancyhead here would set it for the `fancy` style
+% alone, and a continued sheet -- which uses its own style -- would come
+% out with the wrong name.
+%
+%   \setname{Ada Lovelace}   printed, \large, and a PDF bookmark
+%   \setname{Blank}          a line to write on
+%   \setname{}               no "Name:" at all
 \newcommand{\setname}[1]{%
-    \ifthenelse{\equal{#1}{Blank} \OR \equal{#1}{blank}}%
-        {\renewcommand{\scname}{\underline{\large\phantom{Blank}\hspace{1.25in}}}}%
-        {\renewcommand{\scname}{\large #1}}%
-    \pdfbookmark[0]{\texorpdfstring{#1}{#1}}{#1}%
-}
+  \cipwhich{#1}%
+    {\renewcommand{\cipnameis}{none}\renewcommand{\scname}{}}%
+    {\renewcommand{\cipnameis}{blank}\renewcommand{\scname}{\cipnameline}%
+     \pdfbookmark[0]{\texorpdfstring{#1}{#1}}{#1}}%
+    {\renewcommand{\cipnameis}{value}\renewcommand{\scname}{\large #1}%
+     \pdfbookmark[0]{\texorpdfstring{#1}{#1}}{#1}}}
 
-% Sets the section, not the header that shows it -- same reason as \setname
-% above. Redefining \fancyhead[R] here would leave a continued sheet, which uses
-% its own page style, showing "MAT 106" where the first sheet says "MAT 106-800".
+%   \setsect{820}     MAT 106-820
+%   \setsect{Blank}   on two rows, MAT 106 * Section: ____; on one, MAT 106
+%   \setsect{}        MAT 106
 \newcommand{\setsect}[1]{%
-    \ifthenelse{\equal{#1}{Blank} \OR \equal{#1}{blank}}%
-        {\renewcommand{\scsection}{}}%
-        {\renewcommand{\scsection}{-#1}}%
-}
+  \cipwhich{#1}%
+    {\renewcommand{\cipsectis}{none}\renewcommand{\scsection}{}}%
+    {\renewcommand{\cipsectis}{blank}\renewcommand{\scsection}{}}%
+    {\renewcommand{\cipsectis}{value}\renewcommand{\scsection}{-#1}}}
 
 % Roman Numerals
 \newcommand{\rnc}[1]{\MakeUppercase{\romannumeral #1}}

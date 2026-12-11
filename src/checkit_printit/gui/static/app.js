@@ -938,6 +938,9 @@ const GLYPH = {
     + "M19.4 12a7.4 7.4 0 0 1-12.6 5.3M4.4 19.6v-4.2h4.2",
   person: [{ o: [12, 8, 3.8] }, { d: "M4.5 20.5a7.5 7.5 0 0 1 15 0" }],
   idcard: [{ r: [3, 5.5, 18, 13, 2] }, { d: "M7 10.5h3.5M7 14.5h6M15 10.5h2" }],
+  /* A strip of cells: the grid a paper prints for an id to be written
+     into (Write-in IDs, DESIGN 45.4). */
+  cells: [{ r: [2.5, 8, 19, 8, 1] }, { d: "M8.8 8v8M15.2 8v8" }],
   code: [{ r: [3.5, 3.5, 6.5, 6.5, 1] }, { r: [14, 3.5, 6.5, 6.5, 1] },
          { r: [3.5, 14, 6.5, 6.5, 1] }, { d: "M14 14h3v3M20.5 20.5h-3.5M20.5 17v3.5" }],
   pdf: [{ d: "M6 2.5h8.5l4.5 4.5v14.5H6z" }, { d: "M14 2.5V7.5h5M9 13h6M9 17h4" }],
@@ -7801,7 +7804,7 @@ function renderVersions() {
 }
 
 function renderInclude() {
-  for (const id of ["p-names", "p-ids", "p-codes"]) {
+  for (const id of ["p-names", "p-ids", "p-writein", "p-codes"]) {
     const b = document.getElementById(id);
     b.setAttribute("aria-pressed", String(draft[b.dataset.field] !== false));
   }
@@ -8397,7 +8400,8 @@ function buildNotes(out) {
          + " matched nobody in the roster, so nothing changed for them.");
   }
   if (out.anonymous) {
-    warn("Names and the ID field are both off, so nothing on these papers "
+    warn("Print names, Print IDs and Write-in IDs are all off, so nothing "
+         + "on these papers "
          + "says who sat them. Scans will read the code and find the skill, "
          + "and have no way to attribute the paper to anybody.");
   }
@@ -9018,7 +9022,7 @@ function wirePrint() {
   };
 
   for (const [id, glyph] of [["p-names", "person"], ["p-ids", "idcard"],
-                             ["p-codes", "code"]]) {
+                             ["p-writein", "cells"], ["p-codes", "code"]]) {
     const b = document.getElementById(id);
     b.prepend(icon(glyph));
     b.onclick = () => {

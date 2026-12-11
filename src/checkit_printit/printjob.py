@@ -58,7 +58,10 @@ DEFAULTS = {
     #: Keys to a page in the keys PDF: 1, 2 or 4 (DESIGN 30).
     "keys_per_page": 1,
     "names": True,
-    "ids": True,
+    #: DESIGN 45.4: the id printed where the roster has one, and a grid to
+    #: write one in on every paper whose id is not printed.
+    "print_ids": True,
+    "writein_ids": True,
     "codes": True,
     #: Whose answers the papers start from: "" for nobody's (Import
     #: choices set to None), or the ISO date the answers are for.
@@ -150,6 +153,11 @@ def _read(raw):
             block = raw.get(table) or {}
             if key in block:
                 out[key] = block[key]
+    # Before DESIGN 45 one `ids` stood for both id switches and meant
+    # both: the number where known, the grid elsewhere.
+    if isinstance(raw.get("ids"), bool):
+        for key in ("print_ids", "writein_ids"):
+            out.setdefault(key, raw["ids"])
     return out
 
 
@@ -204,7 +212,17 @@ def upgrade(old):
 
 
 def _complete(draft):
-    """Every key present, each of a type the view can index."""
+    """Every key present, each of a type the view can index.
+
+    A request still naming `ids` is refused: it is two settings now, and
+    a key this does not know would otherwise vanish without a word. A
+    file naming it is read by `_read`, which never passes it on.
+    """
+    if "ids" in draft:
+        raise PrintJobError(
+            "ids is no longer a setting of a print job: it is two, "
+            "print_ids (each student's id printed) and writein_ids (a "
+            "grid to write one in, on papers without one printed).")
     out = fresh()
     for key, default in DEFAULTS.items():
         if key not in draft:
@@ -365,7 +383,8 @@ def _draft_text(merged, name=None):
         # Never written until 2026-11-17, though `load_draft` read them
         # and `publication_text` wrote them -- so the app's two boxes
         # reached nothing, because a build reads the draft back from here.
-        f"ids           = {'true' if merged['ids'] else 'false'}",
+        f"print_ids     = {'true' if merged['print_ids'] else 'false'}",
+        f"writein_ids   = {'true' if merged['writein_ids'] else 'false'}",
         f"codes         = {'true' if merged['codes'] else 'false'}",
         # 0 is the seating chart's count.
         f"version_count = {int(merged['version_count'])}",
@@ -593,7 +612,8 @@ def publication_text(space, draft, course_name, semester="", professor=""):
         f"key_copies = {int(draft['key_copies'])}",
         f"keys_per_page = {int(draft['keys_per_page'])}",
         f"names      = {'true' if draft['names'] else 'false'}",
-        f"ids        = {'true' if draft['ids'] else 'false'}",
+        f"print_ids  = {'true' if draft['print_ids'] else 'false'}",
+        f"writein_ids = {'true' if draft['writein_ids'] else 'false'}",
         f"codes      = {'true' if draft['codes'] else 'false'}",
     ]
     if draft["version_count"]:

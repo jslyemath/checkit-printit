@@ -189,7 +189,8 @@ reason.
 | `--replay DIR` | reprint a finished run exactly, from the manifest in its folder |
 | `-o DIR` | write somewhere other than the default folder |
 | `-p FILE` | use a publication file other than `publication.toml` |
-| `--no-ids` | leave the student id field out of the header |
+| `--no-print-ids` | do not print each student's id on their paper |
+| `--no-writein-ids` | no grid to write an id in, on papers without one printed |
 | `--no-codes` | leave the scanning code out of the footer |
 | `--no-record` | do not note this run in the course's print record |
 | `--only KEY` | print for these students only. Repeatable |
@@ -203,15 +204,17 @@ PDFs of their own, named after the run: `<run> papers.pdf` and
 `<run> keys.pdf`. `main.pdf` is unchanged. `checkit-printit split DIR`
 makes the two from a run already built, at any `--keys-per-page`.
 
-Each of `--no-ids`, `--no-codes` and `--no-record` has an on-form too — `--ids`, `--codes`,
-`--record` — for forcing one back on when the publication turns it
-off. `-o` and `-p` are also spelled `--out` and `--publication`, and
+Each of `--no-print-ids`, `--no-writein-ids`, `--no-codes` and
+`--no-record` has an on-form too — `--print-ids`, `--writein-ids`,
+`--codes`, `--record` — for forcing one back on when the publication
+turns it off. `-o` and `-p` are also spelled `--out` and `--publication`, and
 `--no-compile` is `--compile`'s other half.
 
-`--no-ids` and `--no-codes` override the publication for one build
-and do not rewrite it; `[print] ids` and `[print] codes` set the
-default. Both are **on** unless something says otherwise, so a job
-file written before they existed still prints what it always did.
+The id and code flags override the publication for one build and
+do not rewrite it; `[print] print_ids`, `writein_ids` and `codes` set
+the default. All are **on** unless something says otherwise, so a job
+file written before they existed still prints what it always did; an
+older file's single `ids` sets both id switches.
 
 `--no-record` is for a throwaway build. It also leaves the scanning
 code off the page: the code is a key into the print record, and there
@@ -314,16 +317,27 @@ only `build` writes. Without it no file is opened, no code is drawn,
 and the compile is faster than it would have been before any of this
 existed.
 
-If you want the parts individually:
+To leave the code off a run `build` made:
 
 ```latex
-\usepackage[noid]{printit}     % no id field in the header
-\usepackage[nocode]{printit}   % never draw the footer code
+\usepackage[noqrcode]{printit}
 ```
 
-or `\cipidfalse` and `\cipcodeonfalse` anywhere in the preamble. The
-id field is on by default even for a hand-written page, because a row
-of boxes to write a student number into is worth having either way.
+An option the theme does not know stops the compile, so a misspelling
+is found at once rather than on the printed page.
+
+Each paper says for itself what its header shows, the same way for
+all three:
+
+| | a value | `Blank` (any case) | empty, or never called |
+|---|---|---|---|
+| `\setname` | printed | a line to write on | no "Name:" at all |
+| `\setsect` | MAT 106-820 | two rows: MAT 106 • Section: ____; one row: MAT 106 | MAT 106 |
+| `\setsid` | printed | a grid to write it in | no id field |
+
+A paper with an id field gets a second header row on its first sheet
+of each skill: "ID:" under the name, term and instructor under the
+course. Every other sheet has one row.
 
 ## How a skill becomes a page
 

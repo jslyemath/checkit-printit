@@ -28,7 +28,8 @@ class Pub:
     semester = "Fall 100%"
     professor = "Dr_Slye"
     printed_title = "Checkpoint #2"
-    ids = True
+    print_ids = True
+    writein_ids = True
     codes = True
 
 
@@ -59,8 +60,12 @@ def test_the_student_id_is_left_alone():
 
 
 def test_blank_stays_the_word_the_theme_looks_for():
+    """A student with no section is not asked for one (DESIGN 45.3); a
+    spare is."""
     h = Handout(name="", section="", versions=[("AD", 401)], blank_name=True)
     out = assemble.main_tex(Pub(), [h], [], None)
+    assert r"\setname{Blank}" in out and r"\setsect{}" in out
+    out = assemble.main_tex(Pub(), [], [h], None)
     assert r"\setname{Blank}" in out and r"\setsect{Blank}" in out
 
 

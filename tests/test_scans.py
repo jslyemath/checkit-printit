@@ -1039,7 +1039,9 @@ class TestWhereTheCellsSitInsideTheGrid:
 
 @pytest.fixture(scope="module")
 def printed_blank(bank_dir, tmp_path_factory):
-    """A compiled run with no names on it, so the id grid is drawn.
+    """A compiled run with no names and no ids printed on it, so the id
+    grid is drawn. Both switches: since DESIGN 45.4 a run without names
+    still prints each student's id unless Print IDs is off.
 
     Its own fixture rather than a parameter on `printed`, because
     every other test in this file wants the named run and a
@@ -1051,7 +1053,7 @@ def printed_blank(bank_dir, tmp_path_factory):
     publication = pub_mod.Publication(
         course="TEST 101", semester="Fall", professor="Nobody",
         title="Checkpoint", date="2026-01-01", bank_path=bank_dir,
-        keys=False, names=False)
+        keys=False, names=False, print_ids=False)
     out = str(tmp_path / "out")
     source, _ = theme.load(bank_dir)
     assemble_mod.assemble(publication, students(),

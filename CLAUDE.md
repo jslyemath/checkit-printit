@@ -86,17 +86,17 @@ deleting a run with marks.
 |---|---|
 | `\setrunid{N}` | **the gate**: opens `main.pages` and turns on the index, marks and code. Emitted only when the run has a record |
 | `\setkind{...}` | `student`, `spare` or `key` for what follows |
-| `\setsid{...}` | the student id; empty draws the grid |
+| `\setsid{...}` | the id: a value prints, `Blank` draws the grid, empty is none |
 | `\setname` / `\setsect` / `\setvseed` | the name, section and version seed |
 | `\setboolean{anstoggle}{true}` | answers on, before the answer keys |
 
-Absence means **on**: `main_tex` writes `\cipidfalse` / `\cipcodeonfalse`
-only to turn the id field or the code off, so a newer document compiles
-against an older theme. Other off switches: `[noid]`/`[nocode]` package
-options, `build --no-ids`/`--no-codes`, `[print] ids/codes = false`, and
-`build --no-record` (no code, no index, so no split). `names = false` with
-`ids = false` is warned about, not refused. **A theme change reaches an
-existing bank only through `install --force`**, which is his call.
+The three set-commands read a value, `Blank` (any case) or nothing alike
+(`\cipwhich`); an id field gives a skill's first sheet a second header row
+(DESIGN 45). `theme.load` refuses a bank theme older than the `v45` on its
+`\ProvidesPackage` line. Off switches: `[noqrcode]` (an unknown option stops
+the compile), `build --no-print-ids/--no-writein-ids/--no-codes`, `[print]`
+keys of those names, `--no-record`. Names and both id switches off is warned
+about. **A theme change reaches a bank only through `install --force`**.
 
 ## The CLI
 
@@ -104,7 +104,7 @@ existing bank only through `install --force`**, which is his call.
 |---|---|
 | `init [dir] -b BANK` | scaffold one print job |
 | `install -b BANK [--force]` | put the theme into a bank |
-| `build` | `-p`, `-o`, `--compile/--no-compile`, `--seed N`, `--preview`, `--replay DIR`, `--ids/--no-ids`, `--codes/--no-codes`, `--only KEY`, `--replace`, `--rebuilt`, `--record/--no-record`, `--keys-per-page N`, `--open students/keys` |
+| `build` | `-p`, `-o`, `--compile/--no-compile`, `--seed N`, `--preview`, `--replay DIR`, `--print-ids`, `--writein-ids`, `--codes` (each with `--no-`), `--only KEY`, `--replace`, `--rebuilt`, `--record/--no-record`, `--keys-per-page N`, `--open students/keys` |
 | `split DIR` | `--keys-per-page N`, `--open`. The student and keys PDFs from a built run, without building |
 | `import FILE -o OUT` | the retired Control Center CSV; superseded by `roster import` |
 | `course init NAME` | `-b BANK`, `--adopt JOBDIR` |
@@ -438,7 +438,7 @@ before changing anything visual):
 - **Progress**: a pass count only where the threshold is above 1, an
   attempt count only when surprising, passing is quiet and `.stuck` is
   loud. DESIGN 14.3 and 17.
-- **The CLI flags `--ids`/`--codes` default to `None`** ("whatever the
+- **`--print-ids`/`--writein-ids`/`--codes` default to `None`** ("whatever the
   publication says"), never `False`.
 - **A run's folder compiles with `pdflatex main.tex` alone**; figures are
   copied by scanning the written `.tex`, so a `textemplate.tex` chooses in

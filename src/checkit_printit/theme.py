@@ -18,6 +18,7 @@ here, and the Assessment tab falls back to CheckIt's plain template.
 """
 
 import os
+import re
 import shutil
 
 from . import fileio
@@ -220,18 +221,60 @@ def figures_source(bank_path=None):
         return f.read(), path
 
 
+#: The theme's version, from its `\ProvidesPackage{printit}[<date> v<N> ...]`
+#: line. Read off the file rather than kept here as well, so raising it in
+#: printit.sty is the whole of raising it.
+_VERSION = re.compile(r"\\ProvidesPackage\{printit\}\[\S+\s+v(\d+)\b")
+
+
+def version(source):
+    """The version a theme declares, or None for one from before versions."""
+    found = _VERSION.search(source)
+    return int(found.group(1)) if found else None
+
+
+def _refuse_if_older(source, path, bank_path):
+    """Stop a build against a bank copy older than the theme printit ships.
+
+    `main.tex` is written for the packaged theme (DESIGN 45.4): it no longer
+    carries fallbacks for commands an older one lacks, and an older one reads
+    `\\setsid{Blank}` as an id. The bank's copy is replaced only by `install
+    --force`, so a bank installed before a change keeps the old file until
+    somebody runs it -- and the build is the place to say so, before LaTeX
+    fails halfway or prints papers in the old layout.
+    """
+    with open(default_path(), encoding="utf-8") as f:
+        want = version(f.read())
+    have = version(source)
+    if have is not None and have >= want:
+        return
+    said = f"version {have}" if have is not None else "no version"
+    raise ThemeError(
+        f"{path} is an older printit theme ({said}; this printit needs "
+        f"version {want}), and the papers printit writes need the new one. "
+        f"To replace it with the current default:\n"
+        f"    checkit-printit install --force -b \"{bank_path}\"\n"
+        f"That overwrites the bank's copy, so any edits made to it have to be "
+        f"made again. Nothing was built.")
+
+
 def load(bank_path=None):
     """The theme to use, and where it came from.
 
     Returns `(source, origin)` so a caller can tell the operator which one is in
     play. Silently using a different theme than expected is the kind of thing
     that is only noticed after a hundred pages have printed.
+
+    A bank's own copy older than the packaged theme is refused
+    (`_refuse_if_older`).
     """
     if bank_path:
         override = bank_theme_path(bank_path)
         if os.path.isfile(override):
             with open(override, encoding="utf-8") as f:
-                return f.read(), override
+                source = f.read()
+            _refuse_if_older(source, override, bank_path)
+            return source, override
         if os.path.isfile(legacy_path(bank_path)):
             raise ThemeError(_migration_instructions(bank_path))
     path = default_path()

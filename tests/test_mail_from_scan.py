@@ -175,7 +175,9 @@ class Script:
 def _what_each_page_says(text):
     """`{page: (name, skill)}`, read as a person reads the paper.
 
-    The name is in every page's header. The skill code is in a first
+    The name is in every page's header, followed by the course on the
+    same row; the id, when there is one, is on a row of its own below
+    (DESIGN 45), so it is not what ends the name. The skill code is in a first
     sheet's footer beside its version ("Quiz 5 11/30 v420 AD"); a
     continuation sheet prints the version alone ("v420 Quiz 5 11/30"),
     and is matched to its first sheet by name and version, which is
@@ -183,7 +185,8 @@ def _what_each_page_says(text):
     """
     seen, skill_of = {}, {}
     for page, words in text.items():
-        name = re.search(r"Name: (.+?) ID:", words).group(1)
+        name = re.search(r"Name: (.+?)\s+" + re.escape(COURSE) + r"\b",
+                         words).group(1)
         footer = words.splitlines()[-1]
         version = re.search(r"\bv(\d+)\b", footer).group(1)
         code = re.search(r"\bv\d+ ([A-Z]{2})$", footer)

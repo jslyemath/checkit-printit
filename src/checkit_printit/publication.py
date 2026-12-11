@@ -64,10 +64,15 @@ class Publication:
     keys_per_page: int = 1
     names: bool = True
 
-    #: The student id field in the header -- the number on a named run,
-    #: the write-in grid on a blank one. Off prints neither, which is
-    #: what a run nobody will scan wants.
-    ids: bool = True
+    #: Print IDs (DESIGN 45.4): a student's id printed on their paper,
+    #: wherever the roster has one. Independent of `names`.
+    print_ids: bool = True
+
+    #: Write-in IDs: the grid to write an id into, on every paper whose id
+    #: is not printed -- spares, papers with Print IDs off, students the
+    #: roster has no id for. Both off is no id on any paper, which is what
+    #: a run nobody will scan wants.
+    writein_ids: bool = True
 
     #: The footer code. Off means a sheet carries no machine-readable
     #: mark at all and can only be sorted by reading it.
@@ -305,10 +310,15 @@ def load(path):
         key_copies=int(print_opts.get("key_copies", 1)),
         keys_per_page=int(print_opts.get("keys_per_page", 1)),
         names=bool(print_opts.get("names", True)),
-        # Both default true: a publication written before these existed
+        # All default true: a publication written before these existed
         # describes a run that had them, and reading it as "off" would
-        # quietly change what an old job reprints.
-        ids=bool(print_opts.get("ids", True)),
+        # quietly change what an old job reprints. A file from before
+        # DESIGN 45 has one `ids` for both, which meant both: the number
+        # where known and the grid elsewhere.
+        print_ids=bool(print_opts.get(
+            "print_ids", print_opts.get("ids", True))),
+        writein_ids=bool(print_opts.get(
+            "writein_ids", print_opts.get("ids", True))),
         codes=bool(print_opts.get("codes", True)),
         extras=extras,
         seeds=flat_seeds,
@@ -368,7 +378,8 @@ keys       = true   # answer keys after the student copies
 key_copies = 1
 keys_per_page = 1   # keys to a page in the keys PDF: 1, 2 or 4
 names      = true   # false prints a ruled blank instead of each name
-ids        = true   # the student id field in the header
+print_ids  = true   # each student's id printed, where the roster has one
+writein_ids = true  # a grid to write an id in, on papers without one printed
 codes      = true   # the scanning code in the footer
 # version_count = 2  # use fewer of the chart's versions; seat letters wrap
 

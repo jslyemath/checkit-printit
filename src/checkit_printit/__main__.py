@@ -1073,9 +1073,14 @@ def split_cmd(folder, keys_per_page, open_files):
 @click.option("--replay", type=click.Path(exists=True), default=None,
               help="Reprint a finished run exactly, from the manifest in its "
                    "output folder. Draws nothing.")
-@click.option("--ids/--no-ids", default=None,
-              help="The student id field in the header. Overrides the "
-                   "publication for this build only.")
+@click.option("--print-ids/--no-print-ids", default=None,
+              help="Each student's id printed on their paper, where the "
+                   "roster has one. Overrides the publication for this "
+                   "build only.")
+@click.option("--writein-ids/--no-writein-ids", default=None,
+              help="A grid to write an id in, on every paper whose id is "
+                   "not printed. Overrides the publication for this build "
+                   "only.")
 @click.option("--codes/--no-codes", default=None,
               help="The scanning code in the footer. Overrides the "
                    "publication for this build only.")
@@ -1107,13 +1112,15 @@ def split_cmd(folder, keys_per_page, open_files):
               type=click.Choice(split_mod.FILES),
               help="Open the papers PDF or the keys PDF in this computer's "
                    "PDF app once it is built. Repeatable.")
-def build(pub_path, out, do_compile, seed, preview, replay, ids, codes,
+def build(pub_path, out, do_compile, seed, preview, replay, print_ids,
+          writein_ids, codes,
           only, replace, rebuilt, keep_record, keys_per_page, open_files):
     """Assemble the class set, and compile it."""
     try:
         result = runner.run(pub_path, out=out, do_compile=do_compile,
                             seed=seed, preview=preview, replay=replay,
-                            ids=ids, codes=codes, keep_record=keep_record,
+                            print_ids=print_ids, writein_ids=writein_ids,
+                            codes=codes, keep_record=keep_record,
                             only=only, replace=replace,
                             rebuilt=rebuilt,
                             keys_per_page=(int(keys_per_page)

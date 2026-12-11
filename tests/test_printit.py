@@ -540,11 +540,10 @@ class TestAssembly:
         main = open(os.path.join(out, "main.tex"), encoding="utf-8").read()
         assert main.count(r"\setname") == main.count(r"\setsid")
 
-    def test_a_named_run_fills_the_id_and_a_blank_one_does_not(
+    def test_a_known_id_is_printed_whether_or_not_names_are(
             self, bank_dir, tmp_path):
-        r"""An empty `\setsid` is what makes the header draw empty
-        boxes, and empty boxes are the only reason an unnamed spare
-        can be graded at all."""
+        r"""DESIGN 45.4: Print IDs and Print names are two switches.
+        Until then a run printing no names printed no ids either."""
         people = roster_mod.Roster([
             roster_mod.Student(name="Ada", section="1", skills=["AD"],
                                sid="806001"),
@@ -561,9 +560,8 @@ class TestAssembly:
                              roster=people,
                              chart=chart_for(second, ["Ada"]))
         main2 = open(os.path.join(out2, "main.tex"), encoding="utf-8").read()
-        assert r"\setsid{}" in main2
-        assert r"\setsid{806001}" not in main2, \
-            "a run that prints no names must not print the id either"
+        assert r"\setname{Blank}" in main2
+        assert r"\setsid{806001}" in main2
 
     def test_the_theme_defines_what_main_tex_calls(self, bank_dir, tmp_path):
         r"""The two travel separately -- `printit.sty` is installed into
@@ -579,54 +577,42 @@ class TestAssembly:
             assert "newcommand{\\" + macro + "}" in sty, \
                 f"the theme beside it does not define {macro}"
 
-    def test_both_marks_are_on_unless_asked_otherwise(self, bank_dir,
-                                                      tmp_path):
-        """The theme defaults both on, so a document that wants them
-        says nothing. Checking the *absence* of the off-switches is
-        the point: an older theme, which has never heard of either,
-        still compiles a document from a newer printit."""
+    def test_every_mark_is_on_unless_asked_otherwise(self, bank_dir,
+                                                     tmp_path):
+        """The package line has no option, and the two students, both
+        with ids on the roster, have them printed."""
         out, _ = self.build(bank_dir, tmp_path)
         main = open(os.path.join(out, "main.tex"), encoding="utf-8").read()
-        assert r"\cipidfalse" not in main
-        assert r"\cipcodeonfalse" not in main
+        assert r"\usepackage{printit}" in main
+        assert r"\setsid{}" not in main.split("% ---- answer keys")[0]
 
-    @pytest.mark.parametrize("field,switch", [
-        ("ids", r"\cipidfalse"),
-        ("codes", r"\cipcodeonfalse"),
-    ])
-    def test_turning_one_off_writes_its_switch(self, bank_dir, tmp_path,
-                                               field, switch):
-        publication = make_publication(bank_dir, **{field: False})
+    def test_turning_the_code_off_is_a_package_option(self, bank_dir,
+                                                      tmp_path):
+        publication = make_publication(bank_dir, codes=False)
         out, _ = self.build(bank_dir, tmp_path, publication=publication)
         main = open(os.path.join(out, "main.tex"), encoding="utf-8").read()
-        assert switch in main
+        assert r"\usepackage[noqrcode]{printit}" in main
 
-    @pytest.mark.parametrize("field,switch", [
-        ("ids", r"\cipidfalse"),
-        ("codes", r"\cipcodeonfalse"),
-    ])
-    def test_turning_one_off_leaves_the_other_alone(self, bank_dir, tmp_path,
-                                                    field, switch):
-        """Two options, not one toggle. Found worth stating because
-        both switches live in the same two lines of `main_tex` and a
-        copy-paste there would tie them together."""
-        other = r"\cipcodeonfalse" if field == "ids" else r"\cipidfalse"
-        publication = make_publication(bank_dir, **{field: False})
+    def test_turning_the_ids_off_leaves_the_code_alone(self, bank_dir,
+                                                       tmp_path):
+        """Separate options. Found worth stating because they used to
+        live in the same two lines of `main_tex`, where a copy-paste
+        would tie them together."""
+        publication = make_publication(bank_dir, print_ids=False,
+                                       writein_ids=False)
         out, _ = self.build(bank_dir, tmp_path, publication=publication)
         main = open(os.path.join(out, "main.tex"), encoding="utf-8").read()
-        assert switch in main and other not in main
+        assert r"\usepackage{printit}" in main
+        assert main.count(r"\setsid{}") == main.count(r"\setsid")
 
-    def test_the_theme_defines_both_switches(self, bank_dir, tmp_path):
-        """`main_tex` and `printit.sty` travel separately -- the theme
-        is installed into a bank and may be an older copy -- so a
-        switch written by one and unknown to the other is a build that
-        dies on the first page. That happened once already, with
-        `\\setrunseed`."""
+    def test_the_theme_knows_the_option_main_tex_writes(self, bank_dir,
+                                                        tmp_path):
+        """`main_tex` and `printit.sty` travel separately, so an option
+        written by one and unknown to the other is a build that dies on
+        the first page -- an unknown option stops the compile now."""
         out, _ = self.build(bank_dir, tmp_path)
         sty = open(os.path.join(out, "printit.sty"), encoding="utf-8").read()
-        for switch in ("cipid", "cipcodeon"):
-            assert "newif\\if" + switch in sty, \
-                f"the theme does not define \\if{switch}"
+        assert r"\DeclareOption{noqrcode}" in sty
 
     def test_write_job_records_both_options(self, bank_dir, tmp_path,
                                             monkeypatch):
@@ -641,11 +627,13 @@ class TestAssembly:
 
         draft = dict(printjob.DEFAULTS)
         draft.update({"title": "T", "date": "2026-01-01",
-                      "ids": False, "codes": False})
+                      "print_ids": False, "writein_ids": False,
+                      "codes": False})
         folder = printjob.write_job("P", draft, course_name="TEST 101",
                                     root=str(tmp_path / "jobs"))
         back = pub_mod.load(os.path.join(folder, "publication.toml"))
-        assert back.ids is False and back.codes is False
+        assert back.print_ids is False and back.writein_ids is False
+        assert back.codes is False
 
     def test_an_older_publication_keeps_both_marks(self, bank_dir, tmp_path):
         """A publication.toml written before these existed describes a
@@ -668,15 +656,16 @@ class TestAssembly:
             "\n[print]\nkeys = true\n",
             encoding="utf-8")
         back = pub_mod.load(str(path))
-        assert back.ids is True and back.codes is True
+        assert back.print_ids is True and back.writein_ids is True
+        assert back.codes is True
 
     def runner_build(self, bank_dir, tmp_path, names=True, **over):
         """Through `runner.run`, which is what the `build` command
         calls -- not through `assemble`. The override lives in the
         runner, so a test that skips it tests nothing about the flags.
 
-        `names` is not one of the overrides: only `ids` and `codes`
-        got flags, because only those two are a per-build decision.
+        `names` is not one of the overrides: only the id switches and
+        `codes` got flags, because only those are a per-build decision.
         Whether a run prints names is what the job *is*, so it goes
         in the publication with the rest of the job.
         """
@@ -715,7 +704,8 @@ class TestAssembly:
         reasonable thing to want, and this is only a mistake if
         somebody meant to grade it.
         """
-        self.runner_build(bank_dir, tmp_path, ids=False, names=False)
+        self.runner_build(bank_dir, tmp_path, print_ids=False,
+                          writein_ids=False, names=False)
         assert self.last.anonymous
 
     def test_blank_names_with_the_grid_left_on_is_not_flagged(self, bank_dir,
@@ -729,18 +719,21 @@ class TestAssembly:
         """The id field is redundant on a named paper as far as the
         machine goes -- the code plus the page index already name the
         student. Turning it off is a layout choice, not a loss."""
-        self.runner_build(bank_dir, tmp_path, ids=False)
+        self.runner_build(bank_dir, tmp_path, print_ids=False,
+                          writein_ids=False)
         assert not self.last.anonymous
 
     def test_no_codes_reaches_the_document(self, bank_dir, tmp_path):
         tex = self.runner_build(bank_dir, tmp_path, codes=False)
-        assert r"\cipcodeonfalse" in tex
-        assert r"\cipidfalse" not in tex
+        assert r"\usepackage[noqrcode]{printit}" in tex
+        assert r"\setsid{Blank}" in tex
 
-    def test_no_ids_reaches_the_document(self, bank_dir, tmp_path):
-        tex = self.runner_build(bank_dir, tmp_path, ids=False)
-        assert r"\cipidfalse" in tex
-        assert r"\cipcodeonfalse" not in tex
+    def test_no_writein_reaches_the_document(self, bank_dir, tmp_path):
+        """Ada has no id on this roster, so it is Write-in IDs that
+        decides her paper's field."""
+        tex = self.runner_build(bank_dir, tmp_path, writein_ids=False)
+        assert r"\setsid{}" in tex
+        assert r"\usepackage{printit}" in tex
 
     def test_passing_neither_leaves_the_publication_alone(self, bank_dir,
                                                           tmp_path):
@@ -749,8 +742,8 @@ class TestAssembly:
         for every caller that did not think about them -- `--replay`
         among them."""
         tex = self.runner_build(bank_dir, tmp_path)
-        assert r"\cipidfalse" not in tex
-        assert r"\cipcodeonfalse" not in tex
+        assert r"\usepackage{printit}" in tex
+        assert r"\setsid{Blank}" in tex
 
     def test_an_override_does_not_rewrite_the_publication(self, bank_dir,
                                                           tmp_path):
@@ -901,16 +894,20 @@ class TestAssembly:
         body = open(os.path.join(out, "SU", files[0]), encoding="utf-8").read()
         assert r"\stxOuttro{" in body
 
-    def test_main_tex_defines_the_spatext_commands(self, bank_dir, tmp_path):
-        r"""Stripped from each skill file, so they must exist once in main.tex.
+    def test_the_theme_defines_the_spatext_commands(self, bank_dir, tmp_path):
+        r"""Stripped from each skill file, so they must exist once -- in
+        the theme since DESIGN 45.4, which took them out of main.tex.
 
         \stxOuttro must obey anstoggle without using \ans: \ans wraps its
         argument in \textcolor, which is not long, and a rendered outtro
-        routinely ends in a blank line. That combination fails to compile."""
+        routinely ends in a blank line. That combination fails to compile.
+        `\newcommand`, not `\newcommand*`, so its own argument is long."""
         out, _ = self.build(bank_dir, tmp_path)
-        main = open(os.path.join(out, "main.tex"), encoding="utf-8").read()
-        assert r"\providecommand{\stxKnowl}" in main
-        assert "ifanstoggle" in main, (
+        sty = open(os.path.join(out, "printit.sty"), encoding="utf-8").read()
+        assert r"\newcommand{\stxKnowl}" in sty
+        outtro = next(line for line in sty.splitlines()
+                      if line.startswith(r"\newcommand{\stxOuttro}"))
+        assert "ifanstoggle" in outtro, (
             "stxOuttro must not route through \\ans: \\textcolor is not long, "
             "and a rendered outtro routinely ends in a blank line")
 
@@ -1341,12 +1338,16 @@ class TestThemeInstall:
         shutil.copytree(bank_dir, root)
         theme.install(root)
         path = os.path.join(root, "printit", "printit.sty")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("% edited by the author\n")
+        # An edit keeps the \ProvidesPackage line, version and all; a
+        # file without it is refused as older (DESIGN 45.4).
+        current, _ = theme.load()
+        edited = current + "% edited by the author\n"
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(edited)
 
         source, origin = theme.load(root)
 
-        assert source == "% edited by the author\n"
+        assert source == edited
         assert origin == path
 
     def test_install_declares_the_theme_in_the_manifest(self, bank_dir, tmp_path):

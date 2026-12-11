@@ -36,7 +36,8 @@ class Pub:
     #: real `Publication` defaults them true -- a fake that disagrees
     #: with the boundary about a default is a fake that passes tests
     #: the real thing would fail.
-    ids = True
+    print_ids = True
+    writein_ids = True
     codes = True
     course = "MAT 106"
     semester = "Fall 2026"

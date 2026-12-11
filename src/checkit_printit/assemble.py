@@ -528,35 +528,17 @@ def main_tex(publication, handouts, extras, keys, load_helpers=False,
     them. A code naming a run that was never recorded would be worse
     than no code, because it looks readable.
     """
+    # DESIGN 45.4: what a person would write by hand, and nothing else.
+    # The fallbacks that let an older theme compile this file are gone:
+    # the build refuses an older theme instead (`theme.load`), and the
+    # macros they stood in for are the theme's.
     out = [
         r"\documentclass[12pt,twoside]{article}",
         r"\usepackage[utf8]{inputenc}",
-        r"\usepackage{printit}",
+        (r"\usepackage{printit}" if publication.codes
+         else r"\usepackage[noqrcode]{printit}"),
         # The bank's own macros, after the theme so they may build on it.
         *([r"\usepackage{bank_helpers}"] if load_helpers else []),
-        "",
-        "% Skills rendered from SpaTeXt arrive wrapped in these.",
-        "%",
-        "% stxOuttro uses \\color inside a group rather than the theme's",
-        "% \\ans, which wraps its argument in \\textcolor -- and \\textcolor is not",
-        "% long, so an answer ending in a blank line ends the paragraph before",
-        "% the command completes. Rendered outtros routinely do.",
-        "%",
-        "% \\providecommand throughout, so a theme defining these wins.",
-        r"\providecommand{\stxKnowl}[1]{#1}",
-        r"\providecommand{\stxTitle}[1]{#1}",
-        r"\providecommand{\stxOuttro}[1]{\ifanstoggle{\color{scCOLOR}#1}\fi}",
-        "",
-        "% A theme old enough not to have heard of paper kinds still has to",
-        "% compile. The bank's copy of printit.sty is only replaced by",
-        "% `install --force`, so the instructor's next build may well be",
-        "% running one -- and \\providecommand loses to a real definition,",
-        "% so this is a no-op wherever the theme is current.",
-        "%",
-        "% What an old theme costs is the page index, which Scans reports",
-        "% when it is asked to read the run. That is a better place to find",
-        "% out than halfway through a print job.",
-        r"\providecommand{\setkind}[1]{}",
         "",
         # Escaped, all four, and the name and section below (RV-12).
         f"\\acadclass{{{tex_escape(publication.course)}}}",
@@ -572,15 +554,8 @@ def main_tex(publication, handouts, extras, keys, load_helpers=False,
         # is a printit run. Left out when there is no record to key
         # into, which switches the whole mechanism off -- see the
         # docstring.
-        *([f"\\setrunid{{{int(run_id)}}}"] if run_id is not None else []),
-        # Stated only when off. The theme defaults both on, so a run
-        # that wants them writes nothing -- and an older theme that
-        # has never heard of these still compiles a document from a
-        # newer printit, which it would not if the document switched
-        # them on explicitly.
-        *([] if publication.ids else [r"\cipidfalse"]),
-        *([] if publication.codes else [r"\cipcodeonfalse"]),
-        "",
+        *([f"\\setrunid{{{int(run_id)}}}", ""] if run_id is not None
+          else []),
         "% ---- student copies",
     ]
 
@@ -588,14 +563,26 @@ def main_tex(publication, handouts, extras, keys, load_helpers=False,
         name = ("Blank" if handout.blank_name or not handout.name
                 else tex_escape(handout.name))
         out.append(f"\\setname{{{name}}}")
-        section = tex_escape(handout.section) if handout.section else "Blank"
+        # A spare asks for its section; a student the roster has no
+        # section for is not asked to write one the roster does not
+        # know (DESIGN 45.3).
+        if kind == "spare":
+            section = "Blank"
+        else:
+            section = tex_escape(handout.section) if handout.section else ""
         out.append(f"\\setsect{{{section}}}")
+        # DESIGN 45.4. Print IDs prints the id wherever the roster has
+        # one; Write-in IDs asks for it on every other paper; neither is
+        # no id field. Independent of Print names.
+        #
         # The id is NOT escaped: the theme writes it verbatim into the
         # page index, which Scans reads back, and it is digits.
-        # Empty on a run that prints no names, and on a spare: the
-        # header then draws empty boxes to write an id into, which is
-        # the only thing that lets an unnamed paper be graded.
-        sid = "" if handout.blank_name else (handout.sid or "")
+        if publication.print_ids and handout.sid and kind != "spare":
+            sid = handout.sid
+        elif publication.writein_ids:
+            sid = "Blank"
+        else:
+            sid = ""
         out.append(f"\\setsid{{{sid}}}")
         # Goes into the page index, which is how a scanned stack tells
         # a student's paper from a spare or a key. Nothing on the page
@@ -627,7 +614,9 @@ def main_tex(publication, handouts, extras, keys, load_helpers=False,
         out.append("% ---- answer keys")
         out.append(r"\setboolean{anstoggle}{true}")
         out.append(r"\setname{Key}")
-        out.append(r"\setsect{Blank}")
+        # Nobody's: no section to ask for, and no id (the theme also
+        # refuses an id field on a key, for keys written by hand).
+        out.append(r"\setsect{}")
         out.append(r"\setsid{}")
         out.append(r"\setkind{key}")
         for _ in range(keys["copies"]):
