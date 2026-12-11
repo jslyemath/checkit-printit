@@ -6908,6 +6908,69 @@ What a send does, the send panel, the rules a template must pass
 - **Not built**: chips in the send panel. `fieldChips` takes a host and
   a callback so it can go there.
 
+### 35.5 Tabs, words in pills, a menu of formats (agreed 2026-12-11)
+
+**His look**, 2026-12-06: "The edit/preview switch looks unprofessional.
+A tabbed container should read as such"; Preview in the default font,
+not monospace; a date that fans out to its formats on a long press,
+with the same from the keyboard; fields that say clearly what they
+are; and "the token design is ugly". Drawn as options in
+`tools/mockups/emailcard.js`. **His pick**, 2026-12-11: "T1, C1, Menu
+below", and: "The hover text is terribly 'Claude loves writing text'.
+I'd say just have the mustache name in the hover text, and that's it."
+"Don't put 'Write the date as'. It is already popping out under Date.
+Hovering over each option should give the mustache colon name."
+
+1. **Folder tabs, Template and Preview**, on top of the box that holds
+   Subject and Body; the chosen one is open into the box. Tabs as
+   WAI-ARIA has them: a tablist, Left and Right between tabs, only the
+   chosen one a tab stop. They replace the Edit / Preview track. A new
+   piece, **`makeTabs`**, the app's one set of tabs.
+2. **The fields as words in pills**, grouped Student, Assessment,
+   Instructor, each with a faint `+`, in the app's sans face. The word
+   and its group are the server's, **`mailing.CHIPS`**, beside `FIELDS`:
+   the same keys in the same order, which a test holds. The template
+   route carries them. **`{{name}}` has no pill** (`mailing.NO_PILL`):
+   "It can already be reconstructed" from the other name fields, his
+   words of 2026-12-11. It still fills in, for a template that has it.
+   His words too: "Instructor and Instructor name", not "You" and "Your
+   name".
+3. **A hover is the tag and nothing else.** A pill's is `{{pref_first}}`.
+   No sentence above the pills; what a field means stays behind the `?`.
+4. **The date's formats, as a menu under the Date pill.** Opened by
+   holding the pill (450 ms), by its arrow, or by Down, Alt+Down or Up
+   with the pill focused; arrows, Home and End move, Enter writes,
+   Escape closes back to the pill, Tab closes. Held, sliding onto a
+   format and letting go writes it. A plain click writes
+   `{{assmt_date}}`. Each row is how it prints today with its name small
+   on the right (Standard, Short, Long, Full, Day only,
+   **`mailing.FORMAT_NAMES`**); **no heading**; a row's hover is its tag,
+   `{{assmt_date:short}}`. The highlight follows the pointer moving, not
+   entering: a menu opening under a resting mouse took the keyboard's
+   first Down in the mockup (2026-12-06).
+5. **The menu is the app's one menu.** Print's `#p-menu` and
+   `openPrintMenu` become `#menu`, at the page's level, and **`showMenu`**,
+   with the keyboard of 4; Print's Open and Build's arrow get it too.
+6. **Preview in the app's face**: To (the invented student) and Subject
+   over the body, in `--font`, its line breaks kept. One piece,
+   **`fillMailPreview`**, so Prior assessments' "As it arrives" -- the
+   same box, monospace too -- changes with it; its To stays on the line
+   above, where it says why a student is not being sent to.
+
+**Not changed**: what a send does; the send panel (still no pills, and
+`fieldChips` still takes a host so they can go there); the `?`, but
+for its first line.
+
+**Order of work**: this section; `CHIPS` and `FORMAT_NAMES`, the route,
+tests watched failing; `showMenu`, with Print moved onto it; `makeTabs`;
+the card; Demo in the browser pane, by clicking and by keyboard; notes,
+map, roadmap.
+
+**Built 2026-12-11**, as above, with one rule found while building: a
+hold let go off the menu leaves it open. The browser sends that release
+a click on whatever holds both the pill and where it ended, and the
+menu's click-elsewhere rule ignores that one click.
+
 ## 36. A title and date already used (agreed 2026-12-02)
 
 **What happened.** He built a MAT 106 run, saw a mistake, fixed it and

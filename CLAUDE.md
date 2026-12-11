@@ -379,13 +379,14 @@ before changing anything visual):
   | frozen columns | a column's `pin: "left"` is a wish: `makeTable` freezes them up to a third of the scroller (`fitPins`; the leading name never thaws), numbers them, marks the last `.pinedge`, and `pinOffsets` places them. A name part is at most `NAME_MAX` (DESIGN 26.10) |
   | a dropdown | `select.psel` inside `selectArrow`'s box (the app's `chev`); every `<select>` is one. 32px, a table row's control height in a table |
   | pick one of a few | `makeTrack` (DESIGN 26.6, 26.10): a rounded track with the choice filled in. The marks, Answer keys, Seating's section switch |
+  | a menu | `showMenu` into the one `#menu` (DESIGN 35.5): a menu button's keyboard; the highlight follows the pointer moving. Print's Open and Build's arrow, the email card's Date |
+  | two views in one space | `makeTabs` (DESIGN 35.5): folder tabs on a `.tabbox`, Left and Right between them. The email card's Template and Preview |
   | a scrollbar | `scrollbar-color` on `:root`, nothing else; `.roundclip` clips one to rounded corners |
   | a side panel | `.sidebtn` on the panel and on its `.siderail`, through `setDock` and `dockButton` (DESIGN 25); `--side-w`; the tween is `.slide` and `slidePanel` |
   | a paper's scanned pages, whole | `openPages` (DESIGN 31): every page one under another, in `#sheet`. Scans' pictures open it through `opensPaper` and `openRowPages`, with Unmatch on a page matched by hand (31.6); a row's warning glyph is `rowFlag` |
 
-  A tab may add to a piece through its options (a column's `cell`, a
-  band's `lead`); it may not restyle it under its own id. If a piece
-  cannot do what a tab needs, change the piece, so every tab gets it.
+  A tab adds to a piece through its options (a column's `cell`), never by
+  restyling it under its own id; a piece that falls short is changed.
 - **Everything is a token**: no raw hex, radius or gap. One hue, OKLCH
   260. Figtree is vendored, never a CDN.
 - **Never `confirm`, `alert` or `prompt`** -- the desktop app's pane
@@ -413,8 +414,7 @@ before changing anything visual):
 - **"Data arrived" is not "tab drawn"**, and `show()` writing
   `location.hash` must not re-trigger itself. Old map › "What is slow, and
   where the waiting happens".
-- The markup tests (`tests/test_gui_markup.py`) are the only tests that
-  read `index.html`; run them after any markup change.
+- After a markup change run every test that reads `index.html` (`grep -l`).
 
 **More, briefly** -- each a rule that once cost something:
 

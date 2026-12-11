@@ -305,7 +305,6 @@
       <span id="p-build-why" class="pvh"></span>
     </div>
 
-    <div id="p-menu" class="pfloat pmenu" role="menu" hidden></div>
     <div id="p-blockers" class="pfloat pblockers" hidden></div>
     <div id="p-editor" class="pfloat peditor" hidden></div>
   </section>
@@ -460,7 +459,7 @@
             <button id="mail-next" class="iconbtn" type="button"
                     aria-label="The next student"></button>
           </div>
-          <pre id="mail-preview" class="mailpreview"></pre>
+          <div id="mail-preview" class="mailpreview"></div>
           <p id="mail-attach" class="muted"></p>
         </div>
       </section>
@@ -790,7 +789,7 @@
             is filled in per student:</p>
           <dl id="tpl-fields" class="fieldlist"></dl>
           <p>A date can be written another way, by a word after a
-            colon:</p>
+            colon. Hold Date, or click its arrow, to pick one:</p>
           <dl id="tpl-formats" class="fieldlist"></dl>
           <p>Preview shows the email as an invented student would get it
             today, with this course&rsquo;s first two skills. Prior
@@ -803,15 +802,17 @@
           <div id="tpl-chips" class="mailchips" role="group"
                aria-label="Fields"></div>
           <div class="mailpane">
-            <div id="tpl-mode"></div>
-            <div id="tpl-edit" class="fields mailfields">
-              <label>Subject
-                <input id="tpl-subject" type="text" spellcheck="false"></label>
-              <label>Body
-                <textarea id="tpl-body" rows="11"
-                          spellcheck="false"></textarea></label>
+            <div id="tpl-tabs"></div>
+            <div class="tabbox" role="tabpanel">
+              <div id="tpl-edit" class="fields mailfields">
+                <label>Subject
+                  <input id="tpl-subject" type="text" spellcheck="false"></label>
+                <label>Body
+                  <textarea id="tpl-body" rows="11"
+                            spellcheck="false"></textarea></label>
+              </div>
+              <div id="tpl-preview" class="mailpreview" hidden></div>
             </div>
-            <pre id="tpl-preview" class="mailpreview" hidden></pre>
           </div>
         </div>
         <p id="tpl-error" class="warnline" hidden></p>
@@ -1157,6 +1158,10 @@
 </main>
 
 <div id="toast" class="toast" hidden></div>
+
+<!-- The app's one menu (DESIGN 35.5), at the page's level so any tab
+     can open it: Print's Open and Build's arrow, the email card's date. -->
+<div id="menu" class="pfloat pmenu" role="menu" hidden></div>
 
 <!-- The app's own confirmation. `window.confirm` is browser chrome and
      the desktop pane suppresses it -- that is why the drop button

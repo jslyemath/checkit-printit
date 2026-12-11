@@ -4316,6 +4316,10 @@ def api_email_template(course, _body):
     return {"subject": template.subject, "body": template.body,
             "saved": template.saved, "source": template.source,
             "fields": dict(mailing_mod.FIELDS),
+            # The pills' groups and words, and the menu's names (DESIGN
+            # 35.5): the server's, so the page keeps no copy.
+            "chips": {k: list(v) for k, v in mailing_mod.CHIPS.items()},
+            "format_names": dict(mailing_mod.FORMAT_NAMES),
             "dated": list(mailing_mod.DATED),
             # Each date format, as today would print, for the chips
             # (DESIGN 35): `{"": "Wednesday, 12/2", "short": "12/2", ...}`.
@@ -4349,7 +4353,10 @@ def api_email_preview(course, body):
             datetime.date.today())
     except mailing_mod.MailError as exc:
         return {"subject": "", "body": "", "error": str(exc)}
-    return {"subject": subject, "body": text, "error": ""}
+    student = mailing_mod.PREVIEW_STUDENT
+    return {"subject": subject, "body": text, "error": "",
+            # The preview's To line (DESIGN 35.5): the student it is for.
+            "to": f"{student['first']} {student['last']}"}
 
 
 def api_email_template_save(course, body):

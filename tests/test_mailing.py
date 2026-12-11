@@ -495,6 +495,8 @@ class TestThePreviewRoute:
         gui_mod, banked, _ = courses
         out = gui_mod.api_email_preview(banked, dict(self.CARD))
         assert out["error"] == ""
+        # Who the preview is addressed to, for its To line (DESIGN 35.5).
+        assert out["to"] == "Alex Rivera"
         assert out["subject"] == ("Example Assessment "
                                   + mailing.date_as(datetime.date.today(),
                                                     "day"))
@@ -530,6 +532,48 @@ class TestThePreviewRoute:
                                   for f in mailing.DATE_FORMATS}
         assert "assmt_title" in out["fields"]
         assert "assessment" not in out["fields"]
+
+    def test_the_template_route_gives_the_pills_and_the_format_names(
+            self, courses):
+        """The card's words and groups, and its menu's names, are the
+        server's (DESIGN 35.5): the page keeps no second copy."""
+        gui_mod, banked, _ = courses
+        out = gui_mod.api_email_template(banked, {})
+        assert out["chips"] == {k: list(v) for k, v in mailing.CHIPS.items()}
+        assert out["format_names"] == dict(mailing.FORMAT_NAMES)
+
+
+class TestThePills:
+    """`CHIPS` and `FORMAT_NAMES` (DESIGN 35.5): every field has a pill
+    and every format a name, in the same order, so a field added to one
+    table and not the other is caught here rather than missing from the
+    card."""
+
+    def test_every_field_has_a_pill_in_the_same_order(self):
+        offered = [f for f in mailing.FIELDS if f not in mailing.NO_PILL]
+        assert list(mailing.CHIPS) == offered
+
+    def test_name_is_a_field_with_no_pill(self):
+        # His call, 2026-12-11: `{{name}}` can be built from the other
+        # name fields. It still fills in, for a template that has it.
+        assert mailing.NO_PILL == {"name"}
+        assert "name" in mailing.FIELDS
+
+    def test_a_pill_is_a_group_and_a_word(self):
+        groups = []
+        for group, word in mailing.CHIPS.values():
+            assert word and word[0].isupper(), word
+            if group not in groups:
+                groups.append(group)
+        # A group's pills are together: Student, Assessment, Instructor.
+        assert groups == ["Student", "Assessment", "Instructor"]
+        assert mailing.CHIPS["instructor"] == ("Instructor", "Instructor name")
+        seen = [g for g, _ in mailing.CHIPS.values()]
+        assert seen == sorted(seen, key=groups.index)
+
+    def test_every_format_has_a_name_in_the_same_order(self):
+        assert tuple(mailing.FORMAT_NAMES) == mailing.DATE_FORMATS
+        assert mailing.FORMAT_NAMES[""] == "Standard"
 
 
 class TestTheNameFields:

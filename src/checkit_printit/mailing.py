@@ -59,6 +59,25 @@ FIELDS = {
     "instructor": "your name for emails, from this course's Settings",
 }
 
+#: Fields a template may use that the card offers no pill for. `name` can
+#: be built from the other name fields (his call, 2026-12-11); it still
+#: fills in, so a template that has it keeps working.
+NO_PILL = {"name"}
+
+#: Each field as the email card's pill shows it (DESIGN 35.5): its group
+#: and its word. The keys of `FIELDS` less `NO_PILL`, in the same order,
+#: which a test holds; a group's pills are together.
+CHIPS = {
+    "first": ("Student", "First name"),
+    "last": ("Student", "Last name"),
+    "pref_first": ("Student", "Preferred first"),
+    "pref_last": ("Student", "Preferred last"),
+    "assmt_title": ("Assessment", "Title"),
+    "assmt_date": ("Assessment", "Date"),
+    "results": ("Assessment", "Results"),
+    "instructor": ("Instructor", "Instructor name"),
+}
+
 #: Fields that hold a day, and so take a format after a colon:
 #: `{{assmt_date:long}}` (DESIGN 35).
 DATED = ("assmt_date",)
@@ -66,6 +85,10 @@ DATED = ("assmt_date",)
 #: The formats a day can take, by name; "" is the field alone. A closed
 #: list, so a mistyped one is refused rather than printing a wrong date.
 DATE_FORMATS = ("", "short", "long", "full", "day")
+
+#: Each format's name in the card's menu (DESIGN 35.5), in the same order.
+FORMAT_NAMES = {"": "Standard", "short": "Short", "long": "Long",
+                "full": "Full", "day": "Day only"}
 
 #: Tags renamed by DESIGN 35. A template saved before reads with them
 #: turned into the new names; typed now, they are refused naming these.

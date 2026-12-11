@@ -2346,6 +2346,59 @@ function setTrack(track, value) {
   }
 }
 
+/* ---- the app's one set of tabs (DESIGN 35.5) ----------------------------
+ *
+ * Folder tabs on top of a box (`.tabbox`, the next thing in the page):
+ * the chosen tab is open into it. Not the track: a track picks a value,
+ * tabs pick which of two views fills one space, and his look was that
+ * a switch there "looks unprofessional".
+ *
+ * As WAI-ARIA has tabs: a tablist; Left and Right move between tabs and
+ * choose as they go; only the chosen tab is a stop for Tab.
+ *
+ *   el       a container already on the page, to fill
+ *   label    what the tabs choose between, for a screen reader
+ *   tabs     [{ value, text }]
+ *   value    the chosen one
+ *   onPick   (value) => ...
+ *
+ * Returns `set(value)`, which moves the choice without calling onPick.
+ */
+function makeTabs({ el, label, tabs, value, onPick }) {
+  el.textContent = "";
+  el.className = "tabs";
+  el.setAttribute("role", "tablist");
+  el.setAttribute("aria-label", label);
+  const buttons = tabs.map((tab, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tab";
+    b.textContent = tab.text;
+    b.dataset.value = tab.value;
+    b.setAttribute("role", "tab");
+    b.onclick = () => pick(tab.value);
+    b.onkeydown = (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      e.preventDefault();
+      const j = (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+      pick(tabs[j].value);
+      buttons[j].focus();
+    };
+    el.appendChild(b);
+    return b;
+  });
+  const set = (v) => {
+    for (const b of buttons) {
+      const on = b.dataset.value === v;
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+  };
+  const pick = (v) => { set(v); onPick(v); };
+  set(value);
+  return set;
+}
+
 /* The marks as a track's choices. "Did not sit it" is only an answer
    for a paper that is not here: a sheet that came back was sat,
    whatever is on it. The glyph alone; the word is the tooltip and the
@@ -6397,7 +6450,8 @@ function renderMailPreview(plan) {
   next.disabled = s.at === shown.length - 1;
   to.textContent = `To ${letter.name} <${letter.address || "no address"}>`
     + (letter.status === "due" ? "" : ` — not sending: ${letter.reason}`);
-  pre.textContent = `${letter.subject}\n\n${letter.body}`;
+  // Its To is the line above, which also says why one is not sent.
+  fillMailPreview(pre, { subject: letter.subject, body: letter.body });
   attach.textContent = letter.pages
     ? `Attached: ${plan.attachment}, ${letter.pages} page`
       + `${letter.pages === 1 ? "" : "s"}.`
@@ -6933,26 +6987,99 @@ function fillDefinitions(list, pairs) {
   }
 }
 
-/* The fields as chips (DESIGN 35), in the server's order: a click hands
-   `{{name}}` to `onPick`; the hover says what the field is and, for a
-   date, how each format prints today. One function, so the send panel
-   can take it later. `t` is what `/api/email/template` returns. */
+/* The fields as words in pills (DESIGN 35.5), grouped and worded as the
+   server has them (`t.chips`), in its order: a click hands `{{field}}` to
+   `onPick`. A pill's hover is its tag and nothing else -- his words,
+   "just have the mustache name". One function, so the send panel can
+   take it later. `t` is what `/api/email/template` returns. */
 function fieldChips(host, t, onPick) {
   host.textContent = "";
   const dated = new Set(t.dated || []);
-  for (const [name, what] of Object.entries(t.fields || {})) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "act chip";
-    b.textContent = name;
-    b.title = dated.has(name)
-      ? [what, ...Object.entries(t.formats || {}).map(
-          ([f, today]) => `{{${name}${f ? ":" + f : ""}}}  ${today}`)].join("\n")
-      : what;
-    b.onclick = () => onPick(`{{${name}}}`);
-    host.appendChild(b);
+  let group = null;
+  let row = null;
+  // The pills, not the fields: a field may have none (`mailing.NO_PILL`).
+  for (const [name, [groupName, word]] of Object.entries(t.chips || {})) {
+    if (groupName !== group) {
+      group = groupName;
+      row = pel("div", "mailgroup");
+      const box = pel("div");
+      box.append(pel("p", "mailgroup-head", groupName), row);
+      host.appendChild(box);
+    }
+    const b = pbutton("mailpill", "", null);
+    b.title = `{{${name}}}`;
+    b.append(icon("plus"), word);
+    // The cursor stays where it was in the box being typed in.
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    if (dated.has(name)) datedPill(b, name, t, onPick);
+    else b.onclick = () => onPick(`{{${name}}}`);
+    row.appendChild(b);
   }
 }
+
+/* A date's pill (DESIGN 35.5). A plain click writes the standard date.
+   Its formats open in the app's menu, under it: by holding the pill, by
+   its arrow, or by Down or Up with it focused. Each row is how the
+   format prints today, its name on the right, its hover its tag. Held,
+   sliding onto a format and letting go writes it. */
+const HOLD_MS = 450;
+const pillHold = { pill: null, timer: null, swallow: false };
+
+function datedPill(b, name, t, onPick) {
+  const chev = pel("span", "mailchev");
+  chev.appendChild(icon("chev"));
+  b.appendChild(chev);
+  b.setAttribute("aria-haspopup", "menu");
+  b.setAttribute("aria-expanded", "false");
+  const tag = (f) => `{{${name}${f ? ":" + f : ""}}}`;
+  const open = (focus) => showMenu(b, Object.entries(t.format_names || {}).map(
+    ([f, word]) => ({ text: (t.formats || {})[f] || word, note: word, title: tag(f),
+                      go: () => onPick(tag(f)) })), { align: "left", focus });
+  b.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest(".mailchev")) return;
+    clearTimeout(pillHold.timer);
+    pillHold.pill = null;
+    pillHold.timer = setTimeout(() => {
+      pillHold.pill = b;
+      b.classList.add("held");
+      open(false);
+    }, HOLD_MS);
+  });
+  b.addEventListener("pointerleave", () => {
+    if (pillHold.pill !== b) clearTimeout(pillHold.timer);
+  });
+  b.onclick = (e) => {
+    if (pillHold.swallow) { pillHold.swallow = false; return; }   // the hold's release
+    if (e.target.closest(".mailchev")) {
+      if (menuOpenFrom(b)) closeMenu(false);
+      else open(e.detail === 0);
+      return;
+    }
+    onPick(tag(""));
+  };
+  b.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    open(true);
+  });
+  b.addEventListener("contextmenu", (e) => e.preventDefault());   // a held touch
+}
+
+/* The release of a hold, wherever it lands: over a format, that format;
+   over anything else, the menu stays open. One listener for every pill,
+   so redrawing the pills adds none. */
+window.addEventListener("pointerup", (e) => {
+  clearTimeout(pillHold.timer);
+  const pill = pillHold.pill;
+  if (!pill) return;
+  pillHold.pill = null;
+  pill.classList.remove("held");
+  // The click that follows this release is the hold's, not a click.
+  pillHold.swallow = true;
+  setTimeout(() => { pillHold.swallow = false; }, 0);
+  const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest("#menu > button");
+  if (hit) hit.click();
+});
 
 /* Where a chip's field goes: the Subject or Body last typed in (Body
    until one has been), at its cursor, replacing a selection -- or just
@@ -6977,19 +7104,19 @@ function insertField(tag) {
   refreshSetupDirty();
 }
 
-/* Edit or Preview: one pane, the template or the email it makes. The
-   preview is the server's (`/api/email/preview`), through the code a
-   send uses, of what is in the boxes now, saved or not. */
+/* Template or Preview: folder tabs over one box (DESIGN 35.5), the
+   template or the email it makes. The preview is the server's
+   (`/api/email/preview`), through the code a send uses, of what is in
+   the boxes now, saved or not. */
 function showTemplateMode(mode) {
   tplState.mode = mode;
-  const track = document.getElementById("tpl-mode");
-  if (!track.classList.contains("track")) {
-    makeTrack({ el: track, size: "tight", label: "Template or preview",
-                value: mode, onPick: showTemplateMode,
-                choices: [{ value: "edit", text: "Edit" },
-                          { value: "preview", text: "Preview" }] });
+  if (!tplState.setTab) {
+    tplState.setTab = makeTabs({
+      el: document.getElementById("tpl-tabs"), label: "Template or preview",
+      tabs: [{ value: "edit", text: "Template" }, { value: "preview", text: "Preview" }],
+      value: mode, onPick: showTemplateMode });
   }
-  setTrack(track, mode);
+  tplState.setTab(mode);
   const preview = document.getElementById("tpl-preview");
   document.getElementById("tpl-edit").hidden = mode !== "edit";
   preview.hidden = mode !== "preview";
@@ -7017,7 +7144,18 @@ async function loadTemplatePreview(pre, error) {
     pre.hidden = true;
     return;
   }
-  pre.textContent = `${out.subject}\n\n${out.body}`;
+  fillMailPreview(pre, { to: out.to, subject: out.subject, body: out.body });
+}
+
+/* The email as it arrives (DESIGN 35.5): To, when there is one to give,
+   and Subject over the body, in the app's face. The card's Preview and
+   Prior assessments' "As it arrives" are both this. */
+function fillMailPreview(box, { to, subject, body }) {
+  box.textContent = "";
+  const head = pel("dl", "mailhead");
+  if (to) head.append(pel("dt", null, "To"), pel("dd", null, to));
+  head.append(pel("dt", null, "Subject"), pel("dd", "mailsubj", subject));
+  box.append(head, pel("div", "mailbody", body));
 }
 
 async function loadTemplate() {
@@ -8090,10 +8228,10 @@ function placeFloat(node, rect, above) {
 }
 
 function closePrintFloats() {
-  for (const id of ["p-menu", "p-blockers", "p-editor"]) {
+  for (const id of ["p-blockers", "p-editor"]) {
     document.getElementById(id).hidden = true;
   }
-  document.getElementById("p-menu").dataset.from = "";
+  closeMenu(false);
   editing = null;
 }
 
@@ -8102,33 +8240,107 @@ function closePrintFloats() {
    open). Those buttons stop their own click, so the page's
    click-elsewhere rule never sees it -- each has to ask this first. */
 function closedOwnFloat(floatId, button) {
+  if (floatId === "menu") {
+    if (!menuOpenFrom(button)) return false;
+    closeMenu(false);
+    return true;
+  }
   const node = document.getElementById(floatId);
-  const mine = floatId !== "p-menu" || node.dataset.from === button.id;
-  if (node.hidden || !mine) return false;
+  if (node.hidden) return false;
   closePrintFloats();
   return true;
 }
 
-function openPrintMenu(anchor, items, above) {
-  closePrintFloats();
-  const menu = document.getElementById("p-menu");
+/* ---- the app's one menu (DESIGN 35.5) ------------------------------------
+   Print's Open and Build's arrow, and the email card's date formats.
+   `items`: `{head}`, `{empty}`, `{line}`, or `{text, note, icon, title,
+   go}`. `align` is the edge it shares with its button; `focus` puts the
+   first item under the keyboard at once, for a menu opened by a key.
+
+   The keyboard of a menu button: Down, Up, Home and End move, Enter
+   picks, Escape closes back to the button, Tab closes. The highlight
+   follows the pointer *moving*, not entering: a menu that opens under a
+   resting mouse must not take the keyboard's first Down (found in the
+   mockup, 2026-12-06: Down Down Enter wrote the wrong format). */
+const menuState = { from: null, buttons: [], at: -1 };
+
+function showMenu(anchor, items, { above = false, align = "right", focus = false } = {}) {
+  closeMenu(false);
+  const menu = document.getElementById("menu");
   menu.textContent = "";
-  menu.dataset.from = anchor.id;
+  menuState.from = anchor;
+  menuState.buttons = [];
+  menuState.at = -1;
   for (const item of items) {
     if (item.head) { menu.appendChild(pel("div", "pmenu-head", item.head)); continue; }
     if (item.empty) { menu.appendChild(pel("div", "pmenu-empty", item.empty)); continue; }
     if (item.line) { menu.appendChild(pel("div", "pmenu-line")); continue; }
-    const b = pbutton("", "", () => { closePrintFloats(); item.go(); });
+    const b = pbutton("", "", () => { closeMenu(true); item.go(); });
     b.setAttribute("role", "menuitem");
+    b.tabIndex = -1;
+    if (item.title) b.title = item.title;
     if (item.icon) b.appendChild(icon(item.icon));
     b.append(pel("span", "pmenu-text", item.text));
     if (item.note) b.appendChild(pel("small", null, item.note));
+    const i = menuState.buttons.length;
+    b.onpointermove = () => { if (menuState.at !== i) menuAt(i, false); };
+    menuState.buttons.push(b);
     menu.appendChild(b);
   }
   menu.hidden = false;
+  anchor.setAttribute("aria-expanded", "true");
   const r = anchor.getBoundingClientRect();
-  menu.style.left = Math.max(12, r.right - menu.offsetWidth) + "px";
+  const left = align === "left" ? r.left : r.right - menu.offsetWidth;
+  menu.style.left = Math.max(12, Math.min(window.innerWidth - menu.offsetWidth - 12, left)) + "px";
   menu.style.top = (above ? r.top - menu.offsetHeight - 8 : r.bottom + 6) + "px";
+  if (focus) menuAt(0);
+}
+
+function menuAt(i, focus = true) {
+  const { buttons } = menuState;
+  if (!buttons.length) return;
+  menuState.at = (i + buttons.length) % buttons.length;
+  buttons.forEach((b, j) => b.classList.toggle("on", j === menuState.at));
+  if (focus) buttons[menuState.at].focus();
+}
+
+function closeMenu(refocus) {
+  const menu = document.getElementById("menu");
+  const from = menuState.from;
+  menu.hidden = true;
+  menuState.from = null;
+  menuState.buttons = [];
+  if (!from) return;
+  from.setAttribute("aria-expanded", "false");
+  if (refocus) from.focus();
+}
+
+const menuOpenFrom = (anchor) => menuState.from === anchor;
+
+function wireMenu() {
+  const menu = document.getElementById("menu");
+  menu.addEventListener("keydown", (e) => {
+    const { at, buttons } = menuState;
+    if (e.key === "ArrowDown") menuAt(at + 1);
+    else if (e.key === "ArrowUp") menuAt(at < 0 ? -1 : at - 1);
+    else if (e.key === "Home") menuAt(0);
+    else if (e.key === "End") menuAt(buttons.length - 1);
+    else if (e.key === "Escape") closeMenu(true);
+    else { if (e.key === "Tab") closeMenu(false); return; }
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  // A click anywhere but the menu and its button closes it; by the
+  // event's path, as Print's floats are (see `wirePrint`).
+  document.addEventListener("click", (e) => {
+    if (!menuState.from) return;
+    // A hold let go off the menu: the browser sends that release a
+    // click, on whatever holds both the pill and where it ended. It
+    // is the hold's, and the menu stays open (see `datedPill`).
+    if (pillHold.swallow) return;
+    const path = e.composedPath();
+    if (!path.includes(menu) && !path.includes(menuState.from)) closeMenu(false);
+  });
 }
 
 // ---- the card over the table --------------------------------------------
@@ -8567,7 +8779,7 @@ async function openIntoPrint(path, body, keepTitleAndDate, said) {
   toast(`${said}. Nothing is saved yet; Discard puts the last saved job back.`);
 }
 
-async function openMenu() {
+async function openMenu(openedByKey = false) {
   let listed;
   try { listed = await api("/api/print/drafts", {}); }
   catch (err) { toast(err.message, true); return; }
@@ -8585,7 +8797,7 @@ async function openMenu() {
                  go: () => openIntoPrint("/api/run/reuse", { id: r.id }, true,
                                          `Settings from ${r.title}, ${shortSpoken(r.date)}`) });
   }
-  openPrintMenu(document.getElementById("p-open"), items, false);
+  showMenu(document.getElementById("p-open"), items, { focus: openedByKey });
 }
 
 /* One pull at a time, whoever asked: the button, or the tab opening
@@ -8828,7 +9040,8 @@ function wirePrint() {
   open.prepend(icon("folder"));
   open.onclick = (e) => {
     e.stopPropagation();
-    if (!closedOwnFloat("p-menu", open)) openMenu();
+    // A click with no pointer behind it (`detail` 0) is Enter or Space.
+    if (!closedOwnFloat("menu", open)) openMenu(e.detail === 0);
   };
   const reset = document.getElementById("print-reset");
   reset.appendChild(icon("reset"));
@@ -8843,9 +9056,9 @@ function wirePrint() {
   more.appendChild(icon("chev"));
   more.onclick = (e) => {
     e.stopPropagation();
-    if (closedOwnFloat("p-menu", more)) return;
+    if (closedOwnFloat("menu", more)) return;
     if (printBuilding) return;
-    openPrintMenu(more, buildMenu(), true);
+    showMenu(more, buildMenu(), { above: true, focus: e.detail === 0 });
   };
 
   const sideShut = document.getElementById("p-side-shut");
@@ -8873,7 +9086,8 @@ function wirePrint() {
   // does not open" too). The path is fixed when the event fires.
   document.addEventListener("click", (e) => {
     const path = e.composedPath();
-    for (const id of ["p-menu", "p-blockers", "p-editor"]) {
+    // The menu closes itself (`wireMenu`).
+    for (const id of ["p-blockers", "p-editor"]) {
       const node = document.getElementById(id);
       if (!node.hidden && !path.includes(node)) closePrintFloats();
     }
@@ -8929,6 +9143,7 @@ async function boot() {
     if (document.getElementById("sheet").open) return;
     closeCell();
   });
+  wireMenu();
   wirePrint();
   document.getElementById("setup-signin").onclick = signInToGoogle;
   document.getElementById("course-save").onclick = saveSetup;

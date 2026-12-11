@@ -33,11 +33,25 @@ def declarations(css, selector):
     return out
 
 
+def _every_stylesheet():
+    """(path, text without comments) for every .css under static/ --
+    Seating's own sheet included, which the first version of the test
+    below never read, so two rules in capitals outlived DESIGN 42."""
+    for root, _dirs, files in os.walk(STATIC):
+        for name in sorted(files):
+            if name.endswith(".css"):
+                path = os.path.join(root, name)
+                with open(path, encoding="utf-8") as f:
+                    yield path, re.sub(r"/\*.*?\*/", "", f.read(), flags=re.S)
+
+
 def test_nothing_is_set_in_capitals():
     """A heading in capitals cannot come back one rule at a time."""
-    css = _css()
-    found = [m.group(0) for m in re.finditer(r"text-transform\s*:\s*uppercase", css)]
-    assert not found, "text-transform: uppercase is back in style.css (DESIGN 42)"
+    sheets = list(_every_stylesheet())
+    assert any(p.endswith("seating.css") for p, _ in sheets), "seating.css not read"
+    found = [os.path.relpath(p, STATIC) for p, css in sheets
+             if re.search(r"text-transform\s*:\s*uppercase", css)]
+    assert not found, f"text-transform: uppercase is back in {found} (DESIGN 42)"
 
 
 def test_the_group_heading_size_is_a_token():

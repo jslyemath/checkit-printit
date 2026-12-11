@@ -156,6 +156,18 @@ def test_one_dropdown(js, html, css):
     assert re.findall(r'pel\("select"(?!,\s*"psel")', js) == []
 
 
+def test_one_menu_and_one_set_of_tabs(js, html):
+    """A menu is `showMenu`, into the one `#menu` at the page's level, and
+    tabs are `makeTabs` (DESIGN 35.5). Print's menu was its own, inside
+    the Print view, until the email card needed one too (2026-12-11)."""
+    assert len(re.findall(r"function showMenu\(", js)) == 1
+    assert len(re.findall(r'class="pfloat pmenu"', html)) == 1, "a second menu"
+    assert re.findall(r'"pfloat pmenu"', js) == [], "a menu made in script"
+    assert len(re.findall(r"function makeTabs\(", js)) == 1
+    assert len(re.findall(r'setAttribute\("role",\s*"tab"\)', js)) == 1
+    assert len(re.findall(r'"tablist"', js + html)) == 1, "tabs made by hand"
+
+
 def test_one_roominess(css):
     """Row height, control height and heading height are set once, as
     tokens (DESIGN 24.6). A second definition is a table going its own
