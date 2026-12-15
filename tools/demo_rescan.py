@@ -10,21 +10,29 @@ one "?" still outstanding, a fresh checkpoint being scanned for the
 first time, and a pile that is mostly the fresh one plus the single
 corrected paper from the old one that he fed back through.
 """
+import csv
 import os
 import shutil
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src"))
 
+from checkit_printit import course as course_mod    # noqa: E402
 from checkit_printit import gui as gui_mod          # noqa: E402
 from checkit_printit import pageindex               # noqa: E402
 from checkit_printit import record as record_mod    # noqa: E402
+from checkit_printit import roster as roster_mod    # noqa: E402
 from checkit_printit import scans                   # noqa: E402
 
 HOME = os.path.expanduser("~/CheckItPrintIt")
 COURSE = os.path.join(HOME, "courses", "Demo")
 OUT = os.path.join(HOME, "Demo")
+
+#: The bank MAT 106 prints from. A bank holds exercises, never students,
+#: so sharing it costs nothing and gives Demo a real list of skills.
+BANK = os.path.join(os.path.dirname(os.path.dirname(HERE)), "mat-106-checkit")
 
 OLD, NEW = 1, 2
 
@@ -64,36 +72,57 @@ def write_index(folder, run_no, papers):
     return pageindex.load(folder)
 
 
-def build():
-    for folder in (COURSE, OUT):
-        shutil.rmtree(folder, ignore_errors=True)
-    os.makedirs(COURSE, exist_ok=True)
-
-    with open(os.path.join(COURSE, "course.toml"), "w",
-              encoding="utf-8") as handle:
-        handle.write(
-            '# A synthetic course, for exercising the app without\n'
-            '# touching a real class. Every person in it is invented.\n'
-            'name = "Demo"\n'
-            'code = "DEMO 101"\n'
-            'semester = "26FA"\n'
-            'professor = "A. Demonstrator"\n')
-
-    with open(os.path.join(COURSE, "roster.toml"), "w",
-              encoding="utf-8") as handle:
-        handle.write("# Invented people. Not a class.\n")
+def write_class_list(folder):
+    """The registrar's export, as he downloads one: three name columns,
+    an id, an email and a section (the Banner detail CSV in
+    `classlist.py`). Invented people."""
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "demo-classlist.csv")
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        out = csv.writer(handle)
+        out.writerow(["Student ID", "Student Last Name", "Student First Name",
+                      "Email", "Section"])
         for sid, name, section in PEOPLE:
-            handle.write(f'\n[[student]]\nname = "{name}"\n'
-                         f'sid = "{sid}"\nsection = "{section}"\n'
-                         f'email = "{sid}@example.invalid"\n')
+            last, first = (part.strip() for part in name.split(",", 1))
+            out.writerow([sid, last, first, f"{sid}@example.invalid", section])
+    return path
 
-    path = os.path.join(COURSE, "record.db")
-    folders = {OLD: os.path.join(OUT, "Checkpoint A 2026-10-26"),
-               NEW: os.path.join(OUT, "Checkpoint B 2026-11-02")}
+
+def import_class_list(class_list, roster_path):
+    """`checkit-printit roster import`, the command he runs: the same
+    parsing, the same merge, the same writer. A roster written by hand
+    had no `first` or `last`, so Seating guessed at the first space."""
+    subprocess.run([sys.executable, "-m", "checkit_printit", "roster",
+                    "import", class_list, "-o", roster_path],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
+def build(home=HOME):
+    """Demo, made the way an instructor makes a course (his rule,
+    2026-12-15): `course init`, the details Settings saves, and a class
+    list imported. Nothing here is written by hand that a person using
+    the app would have had written for them."""
+    courses = os.path.join(home, "courses")
+    course_dir, out_dir = os.path.join(courses, "Demo"), os.path.join(home, "Demo")
+    for folder in (course_dir, out_dir):
+        shutil.rmtree(folder, ignore_errors=True)
+    os.environ["CHECKIT_PRINTIT_HOME"] = home
+
+    course_mod.init("Demo", bank=BANK, root=courses)
+    course_mod.save_identity("Demo", {"code": "DEMO 101", "semester": "26FA",
+                                      "professor": "A. Demonstrator"},
+                             root=courses)
+    roster_path = os.path.join(course_dir, "roster.toml")
+    import_class_list(write_class_list(out_dir), roster_path)
+    shown = {s.sid: s.display for s in roster_mod.load(roster_path)}
+
+    path = os.path.join(course_dir, "record.db")
+    folders = {OLD: os.path.join(out_dir, "Checkpoint A 2026-10-26"),
+               NEW: os.path.join(out_dir, "Checkpoint B 2026-11-02")}
     indexes = {OLD: write_index(folders[OLD], OLD, OLD_PAPERS),
                NEW: write_index(folders[NEW], NEW, NEW_PAPERS)}
 
-    names = {sid: name for sid, name, _ in PEOPLE}
+    names = shown
     sections = {sid: sec for sid, _, sec in PEOPLE}
 
     for run_no, run_id, title, date, papers in (

@@ -216,6 +216,9 @@ const PEN_CARD_W = 74;
 const PEN_NAME = 13;
 const NAME_SIZES = [32, 29, 26, 23, 20, 17, 15, 13];
 const NAME_SMALLEST = 11;
+// A card's second line is never smaller than this (DESIGN 47.8): Apple's
+// floor for the Mac. The first line less 3px reached 8px on a long name.
+const NAME_SECOND_SMALLEST = 10;
 
 /* A group owns a hue, and three shades are derived from it, each with a
    job: the table recedes, the card lifts off the table, the pill is the
@@ -2259,7 +2262,7 @@ function fillCard(card, who, version, wide, cap) {
       // Always clearly the lesser of the two: a long first name shrinks
       // to 13, and a surname also at 13 beside it stops reading as
       // "first name, then surname" at all.
-      bottom.style.fontSize = Math.min(13, size - 3) + "px";
+      bottom.style.fontSize = Math.max(NAME_SECOND_SMALLEST, Math.min(13, size - 3)) + "px";
       card.appendChild(bottom);
     }
     card.title = who.full;

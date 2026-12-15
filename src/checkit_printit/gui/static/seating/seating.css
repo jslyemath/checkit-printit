@@ -1522,8 +1522,9 @@
   border-width: 1px;
   box-shadow: none;
 }
-.pen .seatcard .top { font-size: 12px; line-height: 1.15; }
-.pen .seatcard .bottom { font-size: 9px; line-height: 1.15; }
+/* Sizes are set on each card by `fillCard` (DESIGN 47.8). */
+.pen .seatcard .top { line-height: 1.15; }
+.pen .seatcard .bottom { line-height: 1.15; }
 
 /* The line something just snapped to.
 

@@ -100,6 +100,16 @@
   --surface-3: oklch(0.920 0.006 260);
   --line: oklch(0.885 0.007 260);
   --line-strong: oklch(0.800 0.010 260);
+  /* A text field's outline: 3:1 on the panel (DESIGN 47.9). An empty
+     field has nothing else to show it is there (WCAG 1.4.11). */
+  --field-line: oklch(0.665 0.012 260);
+  /* A control is a fill, not an outline (DESIGN 47.8, his choice):
+     as strong as a fill goes while the grey placeholder still reads
+     at 4.5:1. Hover is a step past it, and anything muted on a
+     control turns to ink there. Defined once; each theme's own
+     greys come through. */
+  --control: var(--surface-3);
+  --control-hover: var(--line);
 
   /* ---- ink --------------------------------------------------------- */
   --ink: oklch(0.225 0.012 260);
@@ -156,6 +166,7 @@
     --surface-3: oklch(0.345 0.014 260);
     --line: oklch(0.380 0.015 260);
     --line-strong: oklch(0.455 0.015 260);
+    --field-line: oklch(0.535 0.012 260);
 
     --ink: oklch(0.955 0.004 260);
     --ink-2: oklch(0.855 0.006 260);
@@ -244,6 +255,9 @@ body { display: flex; align-items: stretch; min-height: 100vh; }
 
 h1 { font-size: 16px; margin: 0; letter-spacing: .01em; }
 h2 { font-size: 18px; margin: 0 0 12px; font-weight: 600; }
+/* Every section heading (DESIGN 47.3). With no rule, a bare `h3` took
+   the browser's 1.17em in bold: "LMS export" was 17.55px at 700. */
+h3 { font-size: var(--t-base); font-weight: 600; margin: 0; }
 
 .course { color: var(--muted); font-variant-numeric: tabular-nums; }
 
@@ -308,7 +322,7 @@ h2 { font-size: 18px; margin: 0 0 12px; font-weight: 600; }
   width: 100%;
   padding: var(--s2) var(--s2);
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: none;
   /* The headings' colour, not the secondary grey: the way around the
      app is not a side note (DESIGN 43). */
@@ -494,7 +508,6 @@ main {
 
 .card {
   background: var(--panel);
-  border: 1px solid var(--line);
   border-radius: var(--r-md);
   padding: 12px 14px;
   min-width: 130px;
@@ -522,13 +535,34 @@ button {
   font: inherit;
   font-weight: 600;
   padding: 6px 12px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line);
-  background: var(--panel);
+  border-radius: var(--r-md);
+  border: 1px solid transparent;
+  background: var(--control);
   color: var(--ink);
   cursor: pointer;
 }
 button:disabled { opacity: .45; cursor: default; }
+/* **One button** (DESIGN 47.1): 32px, 13px text, 12px either side.
+   A plain button, a primary one, and Print's two take it here and
+   nowhere else; there were three sizes (36.5, 34 and 32px) when each
+   kind sized itself. `:where()` weighs nothing, so a class that sizes
+   its own kind of button (a row link, a tile, a sort) still wins.
+   A button with no class whose container sizes it (the rail, a menu,
+   the stepper) is not a plain one, and is named here: the first build
+   centred the rail's buttons, whose own rule never had to say left. */
+button:where(:not([class]):not(.navrail button, .pstepper button, .pmenu > button, .pblockers > button), .primary, .pbtn, .pdate) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 var(--s3);
+  font-size: var(--t-md);
+  white-space: nowrap;
+}
+button:where(:not([class]):not(.navrail button, .pstepper button, .pmenu > button, .pblockers > button), .pbtn, .pdate):hover:not(:disabled) {
+  background: var(--control-hover);
+}
 button.primary:not(:disabled) {
   background: var(--accent);
   color: var(--accent-ink);
@@ -551,7 +585,7 @@ button.act {
   font-size: var(--t-md);
   font-weight: 600;      /* pressed, so semibold; the grey keeps it quiet */
   padding: var(--s1) var(--s2);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   cursor: pointer;
 }
 button.act:hover {
@@ -578,9 +612,9 @@ button.iconbtn {
   /* A grey chip at rest, not a bare glyph on the row: with no surface
      of its own it read as an icon printed on the table rather than as
      something to press. */
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: var(--control);
   color: var(--muted);
   cursor: pointer;
 }
@@ -910,10 +944,10 @@ td input {
   color: inherit;
   padding: 4px 4px;
   border: 1px solid transparent;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: none;
 }
-td input:hover { border-color: var(--line); }
+td input:hover { border-color: var(--field-line); }
 td input:focus { border-color: var(--accent); outline: none; background: var(--bg); }
 td input.changed { border-color: var(--dirty); background: var(--bg); }
 /* A filed name needs one comma. Until it has one there is nothing to
@@ -990,7 +1024,6 @@ th.actions-head:not(:has(.sort, .nosort)) { text-align: right; }
 .scroller {
   overflow-x: auto;
   background: var(--panel);
-  border: 1px solid var(--line);
   border-radius: var(--r-md);
 }
 
@@ -1148,7 +1181,6 @@ th, td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .panel {
   background: var(--panel);
-  border: 1px solid var(--line);
   border-radius: var(--r-md);
   padding: 14px 16px;
   margin-bottom: 14px;
@@ -1194,7 +1226,7 @@ th, td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   color: var(--ink);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   padding: var(--s1) var(--s2);
 }
 .pagetitle {
@@ -1223,7 +1255,7 @@ th, td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.pagetitle:hover, .pagedate:hover { border-color: var(--line); }
+.pagetitle:hover, .pagedate:hover { border-color: var(--field-line); }
 .pagetitle:focus, .pagedate:focus {
   outline: none;
   background: var(--surface-1);
@@ -1380,9 +1412,9 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 .chip {
   display: inline-block;
   padding: 1px var(--s2);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-pill);
-  background: var(--surface-2);
+  background: var(--control);
   color: var(--muted);
   font-size: var(--t-xs);
   font-variant-numeric: tabular-nums;
@@ -1422,9 +1454,9 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   width: 17px;
   height: 17px;
   padding: 0;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: var(--r-pill);
-  background: transparent;
+  background: var(--control);
   color: var(--muted);
   font: inherit;
   font-size: var(--t-xs);
@@ -1432,7 +1464,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   cursor: pointer;
   align-self: center;
 }
-.hint:hover { color: var(--ink); border-color: var(--ink-2); }
+.hint:hover { color: var(--ink); background: var(--control-hover); }
 .hint[aria-expanded="true"] {
   background: var(--surface-3);
   color: var(--ink);
@@ -1467,7 +1499,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   font: inherit;
   color: var(--ink);
   background: var(--bg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-line);
   border-radius: var(--r-md);
   padding: 0 8px;
 }
@@ -1485,7 +1517,6 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   grid-template-columns: 1fr;
   gap: 1px;
   background: var(--line);
-  border: 1px solid var(--line);
   border-radius: var(--r-sm);
   overflow: hidden;
   max-height: 340px;
@@ -1532,7 +1563,6 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   gap: 12px;
   padding: var(--s4);
   background: var(--surface-3);
-  border: 1px solid var(--line);
   border-radius: var(--r-lg);
   /* Inset, so the ground reads as a surface the cards sit on rather
      than as one more panel in the column. */
@@ -1542,7 +1572,6 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 /* Each question is its own card on that ground, as on the real form. */
 .fcard {
   background: var(--surface-1);
-  border: 1px solid var(--line);
   border-radius: var(--r-lg);
   padding: var(--s3) var(--s4);
   box-shadow: 0 1px 2px rgba(0, 0, 0, .10);
@@ -1581,7 +1610,8 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 /* A banner across the top of a view, for a state that blocks the work
    rather than a message about something just done. */
 .banner {
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
+  background: var(--surface-2);
   border-radius: var(--r-md);
   padding: 9px 12px;
   margin-bottom: 14px;
@@ -1613,7 +1643,6 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
    its top and sits above the questions. */
 .fhead {
   background: var(--surface-1);
-  border: 1px solid var(--line);
   border-top: 6px solid var(--accent);
   border-radius: var(--r-lg);
   padding: var(--s4);
@@ -1691,8 +1720,8 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   font: var(--t-md) / 1.45 var(--font-mono);
   color: var(--ink);
   background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-md);
   padding: var(--s2);
   resize: vertical;
 }
@@ -1797,10 +1826,9 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   cursor: pointer;
 }
 .tab:hover { color: var(--ink); }
-.tab[aria-selected="true"] { background: var(--surface-1); border-color: var(--line); color: var(--ink); }
+.tab[aria-selected="true"] { background: var(--surface-1); color: var(--ink); }
 .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: var(--r-sm); }
 .tabbox {
-  border: 1px solid var(--line);
   border-radius: 0 var(--r-md) var(--r-md) var(--r-md);
   background: var(--surface-1);
   padding: var(--s3) var(--s4) var(--s4);
@@ -1855,7 +1883,6 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   margin-top: var(--s2);
   padding: var(--s1) var(--s2);
   background: var(--surface-2);
-  border: 1px solid var(--line);
   border-radius: var(--r-sm);
   font-family: var(--font-mono);
   font-size: var(--t-sm);
@@ -2193,8 +2220,8 @@ body.hasbar.tall main { padding-bottom: 68px; }
   width: 100%;
   font: inherit;
   padding: var(--s2);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-md);
   background: var(--surface-1);
   color: var(--ink);
 }
@@ -2221,7 +2248,7 @@ body.hasbar.tall main { padding-bottom: 68px; }
   text-align: left;
   padding: var(--s1) var(--s2);
   border: 1px solid transparent;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--ink);
   cursor: pointer;
@@ -2393,12 +2420,12 @@ table.matched tr.nopaper .namebtn { color: var(--muted); }
   color: var(--ink);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   padding: 2px 6px;
   margin: -2px -6px;
   cursor: pointer;
 }
-.namebtn:hover { border-color: var(--line-strong); }
+.namebtn:hover { background: var(--control-hover); }
 .namebtn:focus-visible { outline: none; border-color: var(--accent); }
 
 /* 21px, not the 18 every other `.iconbtn` carries. Two figures and
@@ -2613,7 +2640,6 @@ table.unplaced td { white-space: normal; }
 .scan-job {
   margin-bottom: var(--s3);
   padding: var(--s4);
-  border: 1px solid var(--line);
   border-radius: var(--r-md);
   background: var(--panel);
 }
@@ -2746,7 +2772,6 @@ button.jobchip[aria-pressed="true"] {
   flex-direction: column;
   gap: 1px;
   background: var(--line);
-  border: 1px solid var(--line);
   border-radius: var(--r-md);
   overflow: hidden;
   margin: var(--s2) 0 var(--s4);
@@ -2819,8 +2844,8 @@ button.jobchip[aria-pressed="true"] {
    header and wrong next to a label: `all 48  All  None` was three
    pieces of identical grey text. These two get an outline so the
    status beside them is readable as a status. */
-button.act.chip { border-color: var(--line); color: var(--ink-2); }
-button.act.chip:hover { border-color: var(--line-strong); }
+button.act.chip { background: var(--control); color: var(--ink-2); }
+button.act.chip:hover { background: var(--control-hover); }
 
 
 /* ---- a paper scanned twice --------------------------------------- */
@@ -3117,9 +3142,9 @@ button.act.chip:hover { border-color: var(--line-strong); }
   align-items: baseline;
   gap: var(--s1);
   padding: 1px var(--s2);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-pill, 99px);
-  background: transparent;
+  background: var(--control);
   color: var(--ink);
   font: inherit;
   font-size: var(--t-xs);
@@ -3267,7 +3292,7 @@ button.act.chip:hover { border-color: var(--line-strong); }
   height: 20px;
   padding: 0;
   border: none;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -3336,7 +3361,8 @@ button.act.chip:hover { border-color: var(--line-strong); }
 .flyout-slug {
   font-size: var(--t-xs);
   color: var(--muted);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
+  background: var(--control);
   border-radius: var(--r-pill);
   padding: 1px 8px;
 }
@@ -3666,7 +3692,6 @@ button.act.chip:hover { border-color: var(--line-strong); }
 .lmsfile {
   margin: var(--s3) 0;
   padding: var(--s3);
-  border: 1px solid var(--line);
   border-radius: var(--r-md);
   background: var(--surface-1);
 }
@@ -3768,40 +3793,13 @@ body.wide main, body.wide.hasbar.tall main {
   opacity: 0;
   pointer-events: none;
 }
+/* Sized by the one button (DESIGN 47.1); only its grey is its own. */
 button.pdate {
-  display: inline-flex;
-  align-items: center;
   gap: var(--s2);
-  height: 32px;
-  padding: 0 var(--s3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface-1);
   color: var(--ink-2);
-  font: inherit;
-  font-size: var(--t-md);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
 }
-button.pdate:hover { border-color: var(--line-strong); background: var(--surface-2); }
 button.pdate.pneed { border-color: var(--warn); color: var(--warn); }
 .pdate svg { width: 16px; height: 16px; --glyph-size: 16; display: block; }
-button.pbtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 var(--s3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface-1);
-  color: var(--ink);
-  font-size: var(--t-md);
-  font-weight: 600;
-  white-space: nowrap;
-}
-button.pbtn:hover { border-color: var(--line-strong); background: var(--surface-2); }
 button.pbtn svg { width: 16px; height: 16px; --glyph-size: 16; }
 /* The same material as the date box and Open: the app's icon button is
    a grey chip (`--surface-2`), and beside two `--surface-1` boxes it
@@ -3810,14 +3808,13 @@ button.pbtn svg { width: 16px; height: 16px; --glyph-size: 16; }
   width: 32px;
   height: 32px;
   margin: 0;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-md);
-  background: var(--surface-1);
+  background: var(--control);
   color: var(--ink);
 }
 #view-print .phead button.iconbtn:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-2);
+  background: var(--control-hover);
   color: var(--ink);
 }
 #view-print .phead button.iconbtn svg { width: 16px; height: 16px; --glyph-size: 16; }
@@ -3873,7 +3870,6 @@ button.pbtn svg { width: 16px; height: 16px; --glyph-size: 16; }
 }
 .plabel button.iconbtn { margin: 0; }
 .pimport {
-  border: 1px solid var(--line);
   border-radius: var(--r-md);
   background: var(--surface-2);
   padding: var(--s2);
@@ -3906,16 +3902,19 @@ select.psel {
   min-width: 0;
   height: 32px;
   padding: 0 32px 0 var(--s3);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-md);
-  background-color: var(--surface-1);
+  background-color: var(--control);
   color: var(--ink);
   font: inherit;
   font-size: var(--t-md);
   font-weight: 400;      /* a value, read (DESIGN 46.3) */
   cursor: pointer;
 }
-select.psel:hover { border-color: var(--line-strong); }
+/* Inside the grey Import box a control takes the panel's colour, so
+   it still stands apart (DESIGN 47.8). Before the hover, which wins. */
+.pimport select.psel { background-color: var(--panel); }
+select.psel:hover { background-color: var(--control-hover); }
 select.psel:focus-visible { outline: none; border-color: var(--accent); }
 /* In a table row, the row's control height (DESIGN 24.6). */
 table.dtable select.psel { height: var(--ctl-h); }
@@ -3930,12 +3929,12 @@ button.ppull {
   display: grid;
   place-items: center;
   padding: 0;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-md);
-  background: var(--surface-1);
+  background: var(--control);
   color: var(--muted);
 }
-button.ppull:hover:not(:disabled) { border-color: var(--line-strong); color: var(--accent); }
+button.ppull:hover:not(:disabled) { background: var(--control-hover); color: var(--accent); }
 button.ppull svg { width: 16px; height: 16px; --glyph-size: 16; }
 /* Turning while a pull runs, whoever started it (DESIGN 33): the
    spinner's own rotation, on the refresh glyph. */
@@ -3977,7 +3976,7 @@ button.ptile {
   padding: 0;
   overflow: hidden;
   border: 1px solid transparent;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--surface-3);
   color: var(--ink-2);
   font-size: var(--t-sm);
@@ -3985,7 +3984,7 @@ button.ptile {
   white-space: nowrap;
 }
 .pimport button.ptile { background: var(--surface-1); }
-button.ptile:hover { border-color: var(--line-strong); }
+button.ptile:hover { background: var(--control-hover); }
 .pevery button.ptile[aria-pressed="true"], button.ptile.pall {
   background: var(--accent);
   border-color: var(--accent);
@@ -4032,9 +4031,9 @@ button.ptile.pexcl {
   width: max-content;
   height: 32px;
   overflow: hidden;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-md);
-  background: var(--surface-1);
+  background: var(--control);
 }
 .pstepper button {
   display: grid;
@@ -4042,18 +4041,16 @@ button.ptile.pexcl {
   padding: 0;
   border: none;
   border-radius: 0;
-  background: var(--surface-2);
+  background: transparent;
   color: var(--muted);
 }
-.pstepper button:hover:not(:disabled) { background: var(--surface-3); color: var(--ink); }
+.pstepper button:hover:not(:disabled) { background: var(--control-hover); color: var(--ink); }
 .pstepper button svg { width: 14px; height: 14px; --glyph-size: 14; }
 .pstepper input {
   min-width: 0;
   padding: 0;
   border: none;
-  border-left: 1px solid var(--line);
-  border-right: 1px solid var(--line);
-  background: var(--surface-1);
+  background: transparent;
   color: var(--ink);
   font: inherit;
   font-size: var(--t-md);
@@ -4078,9 +4075,9 @@ button.ptoggle {
   gap: 6px;
   height: 32px;
   padding: 0 var(--s3) 0 var(--s2);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-md);
-  background: var(--surface-2);
+  background: var(--control);
   color: var(--muted);
   font-size: var(--t-md);
   font-weight: 600;
@@ -4220,7 +4217,7 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
   height: 22px;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   font-size: var(--t-sm);
   font-weight: 600;      /* the tiles' weight: a chip copies a tile */
   white-space: nowrap;
@@ -4251,7 +4248,7 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
   display: grid;
   gap: var(--s1);
   padding: var(--s2) var(--s3);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-md);
   background: var(--surface-1);
 }
@@ -4312,12 +4309,8 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
 .psplit { display: inline-flex; flex: none; white-space: nowrap; }
 #print-bar button.pbuild, #print-bar button.pchev {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  height: 34px;
-  font-weight: 600;
 }
-#print-bar button.pbuild { gap: 6px; border-radius: var(--r-md) 0 0 var(--r-md); }
+#print-bar button.pbuild { border-radius: var(--r-md) 0 0 var(--r-md); }
 /* Rounded on its outer edge only, and the same 1px outline as Build. */
 #print-bar button.pchev {
   justify-content: center;
@@ -4436,7 +4429,7 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
   width: 100%;
   padding: 7px 10px;
   border: none;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: none;
   color: var(--ink-2);
   font-size: var(--t-md);

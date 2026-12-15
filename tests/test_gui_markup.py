@@ -796,6 +796,165 @@ def test_the_track_is_a_recess():
     assert declared(rule_body(css, ".pdependent"), "gap") == "var(--s2)"
 
 
+# The one rule that sizes a button (DESIGN 47.1). `:where()` so that it
+# weighs no more than `button` itself, and every class that sizes its
+# own kind of button (a row link, a tile, a sort) still wins. A button
+# with no class whose container sizes it (the rail, a menu, the
+# stepper) is not a plain button, and is left out by name.
+CONTAINED = ".navrail button, .pstepper button, .pmenu > button, .pblockers > button"
+ONE_BUTTON = ("button:where(:not([class]):not(%s), .primary, .pbtn, .pdate)"
+              % CONTAINED)
+
+
+def test_a_button_its_container_sizes_is_not_the_plain_one():
+    """DESIGN 47.1. The first build reached the rail's buttons, which
+    have no class: the rail came out centred and 32px a row, because
+    its own rule had never needed to say left. Every rule that styles a
+    classless button by where it sits is named in the one rule's
+    exception, so a new one cannot be missed the same way."""
+    css = strip_comments(read("style.css"))
+    seating = strip_comments(read(os.path.join("seating", "seating.css")))
+    named = {s.strip() for s in CONTAINED.split(",")}
+    found = set()
+    for sheet in (css, seating):
+        for selector in re.findall(r"(?m)^([^{}@\n][^{}]*)\{", sheet):
+            for part in selector.split(","):
+                part = " ".join(part.split())
+                # a descendant or child that is a bare `button`
+                if re.search(r"[ >]button$", part) and not part.startswith("button"):
+                    found.add(re.sub(r"^(\.navrail)\.tight", r"\1", part))
+    missing = found - named
+    assert not missing, "the one button reaches these: %s" % sorted(missing)
+    rule_body(css, ONE_BUTTON)
+
+
+def test_there_is_one_button():
+    """DESIGN 47.1. Measured on Demo before: the plain buttons 36.5px
+    with 15px text and 6px corners, Print's 32px with 13px and 8px,
+    Build 34px with 15px. Three buttons, on different tabs.
+    """
+    css = strip_comments(read("style.css"))
+    one = rule_body(css, ONE_BUTTON)
+    assert declared(one, "height") == "32px"
+    assert declared(one, "padding") == "0 var(--s3)"
+    assert declared(one, "font-size") == "var(--t-md)"
+    # Print's two keep their colours and nothing that sizes them: a
+    # second copy of the size is how the three came apart.
+    for selector in ("button.pbtn", "button.pdate",
+                     "#print-bar button.pbuild, #print-bar button.pchev"):
+        for body in re.findall(r"(?m)^" + re.escape(selector) + r"\s*\{([^}]*)\}", css):
+            for prop in ("height", "padding", "font", "font-size", "border-radius"):
+                assert declared(body, prop) is None, "%s sets its own %s" % (selector, prop)
+
+
+def test_every_control_has_8px_corners():
+    """DESIGN 47.2, his words: "8px on all corners". 6px is left to
+    what is not pressed (a picture, a code sample)."""
+    css = strip_comments(read("style.css"))
+    controls = ["button", "button.act", "button.iconbtn", "td input",
+                ".pagetitle, .pagedate", ".mailfields textarea",
+                "#rematch-find", ".rematch-pick", ".namebtn", ".sidebtn",
+                "button.ptile", ".pchip", ".pmenu > button, .pblockers > button",
+                ".navrail button"]
+    for selector in controls:
+        # The rule that sets the corner: `.navrail button` has a second,
+        # one-line rule beside the unsaved dot it positions.
+        bodies = [b for b in re.findall(
+            r"(?m)^" + re.escape(selector) + r"\s*\{([^}]*)\}", css)
+            if declared(b, "border-radius")]
+        assert len(bodies) == 1, "%d corners set for %r" % (len(bodies), selector)
+        got = declared(bodies[0], "border-radius")
+        assert got == "var(--r-md)", "%s has corners of %s" % (selector, got)
+
+
+# What may still draw a full grey border, and why (DESIGN 47.9). Every
+# other control and box goes without: a control is a fill, a box is a
+# fill, and a line is kept only where it divides.
+KEPT_BORDERS = {
+    # A text field: the one control with nothing else to show it is
+    # there when empty. Its grey is 3:1 (test_contrast).
+    ".fields input": "a field", ".mailfields textarea": "a field",
+    "#rematch-find": "a field",
+    # Floating over the page: in the dark theme a shadow does not show.
+    ".ask": "floating", ".pfloat": "floating", "#peek": "floating",
+    # A scanned page is white, and so is the light theme's panel.
+    ".matched-crop": "a picture", ".matched-box img": "a picture",
+    ".unplaced-look": "a picture", ".review-shot": "a picture",
+    ".flyout-thumb": "a picture", ".review-nameshot": "a picture",
+    "#sheet-holder": "a picture",
+    # The room is drawn in a colour he picks; the light default is
+    # near-white on a near-white page. (Seating's floating panels draw
+    # with its own `--isle-line`, which this test does not police.)
+    ".seatapp": "a picture",
+    # Dashed is a signal, not a frame: drop here, nothing here yet, left
+    # out (the chip copies the tile, by shape and not colour, WCAG 1.4.1).
+    ".dropzone": "dashed", ".emptystate": "dashed", ".pchip.pk-excl": "dashed",
+    # Drawn by its border: the spinner's ring, the badge a verdict colours.
+    ".pspin": "a drawing", ".flyout-badge": "a drawing",
+}
+
+
+def test_no_thin_border_but_the_kept_ones():
+    """DESIGN 47.4 and 47.9, his choice: no thin border around a control
+    or a box. Measured before: outlines at 1.41:1 (light) and 1.58:1
+    (dark) round every button, dropdown, card and table frame. A border
+    that signals something -- a focus, a warning, a pressed tile --
+    colours a transparent one, so it still has an edge to draw on."""
+    css = strip_comments(read("style.css"))
+    both = css + "\n" + strip_comments(read("seating/seating.css"))
+    grey = re.compile(r"var\(--(line|line-strong)\)")
+    found = []
+    for selector, body in re.findall(r"(?m)^([^{}@\n][^{}]*)\{([^}]*)\}", both):
+        value = declared(body, "border")
+        if value and grey.search(value):
+            name = " ".join(selector.split())
+            if name not in KEPT_BORDERS:
+                found.append(name)
+    assert not found, "a thin grey border: " + "; ".join(found)
+    for selector in (".fields input", ".mailfields textarea", "#rematch-find"):
+        assert declared(rule_body(css, selector), "border") == "1px solid var(--field-line)"
+
+
+def test_a_control_is_a_fill():
+    """DESIGN 47.8: `--surface-3`, his choice. Inside the grey Import
+    box a control takes the panel's colour, so it stands apart."""
+    css = strip_comments(read("style.css"))
+    root = re.search(r"(?ms)^:root\s*\{(.*?)^\}", css).group(1)
+    assert declared(root, "--control") == "var(--surface-3)"
+    for selector, prop in (("button", "background"), ("button.iconbtn", "background"),
+                           ("select.psel", "background-color"),
+                           ("button.ppull", "background"), (".pstepper", "background"),
+                           ("button.ptoggle", "background"), (".hint", "background")):
+        assert declared(rule_body(css, selector), prop) == "var(--control)", selector
+    assert declared(rule_body(css, ".pimport select.psel"),
+                    "background-color") == "var(--panel)"
+
+
+def test_a_name_on_a_card_is_never_under_10px():
+    """DESIGN 47.8, his choice B. The second line of a card is the first
+    line less 3px, and the first line's smallest is 11px, so a long name
+    put the second line at 8px: under Apple's 10pt floor for the Mac.
+    The stylesheet's 9px never showed (the size is set on each card)."""
+    js = read(os.path.join("seating", "seating.js"))
+    assert re.search(r"(?m)^const NAME_SECOND_SMALLEST = 10;", js)
+    assert "bottom.style.fontSize = Math.max(NAME_SECOND_SMALLEST, " \
+           "Math.min(13, size - 3)) + \"px\";" in js
+    seating = strip_comments(read(os.path.join("seating", "seating.css")))
+    assert declared(rule_body(seating, ".pen .seatcard .bottom"), "font-size") is None
+
+
+def test_every_h3_is_a_section_heading():
+    """DESIGN 47.3. "LMS export" was 17.55px at 700: nothing styled a
+    bare `h3`, so the browser's own 1.17em bold was used. The other
+    eleven on Demo were 15px at 600 with no margin, each by its own
+    section's rule."""
+    css = strip_comments(read("style.css"))
+    h3 = rule_body(css, "h3")
+    assert declared(h3, "font-size") == "var(--t-base)"
+    assert declared(h3, "font-weight") == "600"
+    assert declared(h3, "margin") == "0"
+
+
 def test_every_page_heading_is_a_pagename(html):
     """Progress drew its heading at 18px while the other six drew 20px.
 

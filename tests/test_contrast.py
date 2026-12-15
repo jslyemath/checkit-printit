@@ -86,6 +86,15 @@ def test_every_text_colour_reads_on_every_surface():
     assert not low, "below 4.5:1 -- " + "; ".join(low)
 
 
+def test_a_field_outline_is_3_to_1():
+    """DESIGN 47.9 (his C). An empty text field has nothing but its
+    outline to show it is there, so WCAG 1.4.11 asks 3:1 of it. The
+    old outline, `--line`, was 1.41:1 (light) and 1.58:1 (dark)."""
+    for name, t in themes().items():
+        r = ratio(t["--field-line"], t["--panel"])
+        assert r >= 3.0, f"{name}: a field's outline is {r:.2f}:1"
+
+
 def test_there_is_no_grey_fainter_than_muted():
     """`--dim` failed on every surface, and there is no room for a grey
     between 4.5:1 and `--muted`. Something switched off says so another

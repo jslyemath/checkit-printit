@@ -8047,3 +8047,311 @@ now asks for it.
 
 Left: the base button's 6px corners against 8px everywhere else that
 is pressed (roadmap).
+
+## 47. One button, one corner, and the flat look (2026-12-15)
+
+He asked for three things after seeing the buttons side by side: one
+button size everywhere, 8px on every corner, and the two stray text
+sizes fixed. He also asked whether a flat look without borders, and
+our text sizes, are in line with usual practice and accessible
+(47.4, 47.5).
+
+### 47.1 One button (agreed 2026-12-15)
+
+**Measured on Demo, every tab, before.** The plain buttons (Settings'
+Sign in, Create, Inspect, Attach; the Update form's Push) were 36.5px
+tall with 15px text and 6px corners. Print's buttons (Open, the date)
+were 32px with 13px text and 8px corners. Build was 34px with 15px
+text. So there were three buttons, and the first two sat on different
+tabs, where the difference was easy to miss.
+
+**The rule.** A button is 32px tall, with 13px text (`--t-md`) at
+weight 600, 12px of room either side, and 8px corners. It is one
+rule in the stylesheet. It applies to a plain button (no class), a
+primary one, and Print's `.pbtn` and `.pdate`, which now keep only
+their colours. Build and its arrow take it too.
+
+**What it does not cover**, because they are other kinds of thing and
+size themselves:
+- buttons that read as a list: row links, band toggles, menu items,
+  the column sorts, the `?`;
+- icon buttons in a table row (30px, and 20px in a heading);
+- the skill tiles (30px) and chips (22px);
+- the segments of a track;
+- Seating's island controls, which are 34px inside a 46px island
+  (46.6).
+
+### 47.2 8px on every corner (agreed 2026-12-15)
+
+Every control has 8px corners (`--r-md`): the base button, the quiet
+`.act`, icon buttons, the skill tiles and the chips that copy them,
+menu items, table inputs, the page title field, the email textarea,
+the rematch search and pick, the name buttons, and the side buttons.
+6px (`--r-sm`) is now only for things that are not pressed: a
+picture's corner, a code sample, the brand mark.
+
+### 47.3 The two stray sizes
+
+- **The plain buttons' 15px.** They are 13px now, by 47.1.
+- **"LMS export" on Progress**, 17.55px at weight 700. Nothing styled
+  a bare `h3`, so the browser's own default was used: 1.17 times the
+  page's 15px, in bold. Every other `h3` in the app (eleven on Demo)
+  is 15px at 600 with no margin, each set by its own section's rule.
+  So that becomes the rule for every `h3`, written once. A section
+  that wants a different heading still says so (`.panel h3` 14px,
+  `.ask h3` 17px).
+
+### 47.4 The flat look: what usual practice says
+
+He asked whether removing borders is in line with usual design, with
+contrast, and with ease of use. The plan he agreed (2026-12-15): no
+border around a control or a box, keep the lines that divide, keep
+the borders that signal something (Rebuild's amber, the dashed card
+that needs text, the warning banner), and make fills a step stronger.
+
+**What the sources say.**
+- **WCAG 1.4.11 (non-text contrast)** asks for 3:1 against the
+  surroundings for whatever is needed to see that a control is there.
+  A button whose word shows does not need a boundary at all: the word
+  is enough. A box that only groups things is not a control, so it
+  has no requirement. A text field is different. When it is empty,
+  its outline is the only thing that shows it is there. So that
+  outline, or some other mark, needs 3:1. W3C's own passing example
+  is a #787878 border on white.
+- **Nielsen Norman Group** ran an eye-tracking study with 71 people
+  and nine pages. Each page had two versions: one where it was
+  clearly marked what you could click, and one where it was barely
+  marked. On the barely marked versions, people took 22% longer and
+  looked at 25% more places before finding their target. NN/g's
+  conclusion is that a flat look is fine and weak marks are the
+  problem. Flat works best when the page is not dense, the layout is
+  the expected one, and controls stand out from what is around them.
+- **Material 3** fills a text field rather than outlining it, and
+  then draws a line along its bottom (the "active indicator") in a
+  strong grey. That line thickens to the accent colour when the field
+  is in use. A filled button has no outline.
+
+**Our numbers** (the contrast test's own conversion):
+- Today's outlines are 1.41:1 (light) and 1.58:1 (dark) against a
+  panel. That is already under 3:1, so a text field's outline does
+  not pass now.
+- Taking it away therefore loses nothing on paper. But nothing would
+  then mark an empty field at all.
+- A fill strong enough to equal the old outline runs into the 4.5:1
+  rule for text. The grey `--muted` text, which placeholders use,
+  must stay 4.5:1 on every surface (43). Light-theme fills at the
+  outline's strength bring it to about 4.1:1.
+- So fills can go about as far as `--surface-3`, and no further,
+  unless placeholders change colour.
+
+**So:** borderless buttons and boxes are in line with usual practice,
+and with WCAG. The question is text fields, which need a mark of
+their own at 3:1. That question is for him (47.6).
+
+### 47.5 Text sizes against usual practice
+
+**The sizes in use, measured.**
+- The tokens: 11, 12, 13, 14, 15, 17 and 20px.
+- Seating's own sheet adds 9, 10, 16, 18, 20, 21 and 24px. Some of
+  those are glyphs, such as the 24px plus sign, and are not text.
+- 17.55px came from the stray heading (47.3).
+
+**Against the published scales.**
+- **Apple (macOS):** body text 13pt, and nothing under 10pt. Its text
+  styles use eight sizes: 26, 22, 17, 15, 13, 12, 11 and 10.
+- **Microsoft Fluent 2 (web):** body 14px, captions 12px, the
+  smallest caption 10px.
+- **IBM Carbon (product screens):** compact body 14px. Its 12px label
+  style is for labels, errors and captions, and never for body text.
+- **WCAG** sets no smallest size. It asks that text can be doubled
+  (1.4.4); browser zoom does this here, since the app is a web page.
+
+**What that means for us.**
+- Seven token sizes is in line with these scales (Apple uses eight,
+  Fluent about ten).
+- 13px matches Apple's desktop body and is one under Fluent's and
+  Carbon's. 15px is a size Apple uses for a sub-title.
+- 11px and 12px sit where every scale puts captions and labels: in
+  range, and only for short text.
+- What falls outside is Seating's 9px (a seat card's bottom line),
+  which is under Apple's 10pt floor, and the extra raw sizes in its
+  sheet, which are not on the scale.
+
+### 47.6 Open, for him
+
+1. A text field without its outline needs a mark of its own, at 3:1
+   (47.4). There are two usual answers:
+   - a Material-style line along the bottom of a filled field;
+   - keeping a full outline, but in a grey dark enough to pass.
+2. Fills can go as far as `--surface-3`, or further only if
+   placeholders get darker than `--muted`.
+3. Seating's 9px, and its sizes that are not on the scale.
+
+### 47.7 Built (2026-12-15)
+
+47.1 to 47.3 are built. The tests are `test_there_is_one_button`,
+`test_every_control_has_8px_corners` and
+`test_every_h3_is_a_section_heading`, each watched failing on the old
+stylesheet. The first was also watched failing with `.pdate`'s
+`font: inherit` put back: that one line outweighs the one rule and
+would return its text to 15px.
+
+On Demo, every control on all eight tabs was swept before and after
+(212 of them). There were 143 changes, and each is one of two kinds:
+- a corner going from 6 to 8px;
+- one of the six plain and primary buttons going to 32px and 13px.
+
+The stepper's arrows held their 30px, and nothing grew.
+
+That sweep left out the rail, and he found the gap on Demo: the rail's
+buttons have no class, so the rule reached them, and they came out
+centred and 32px a row. Print's menu items had the same problem. A
+classless button styled by its container (the rail, the stepper, a
+menu) is not a plain button. The one rule now names each of these, and
+`test_a_button_its_container_sizes_is_not_the_plain_one` fails if a
+stylesheet adds another without naming it. Measured after the fix: the
+rail is left-aligned at 38.5px a row, the stepper's arrows are 30px,
+and the Open menu's items are left-aligned at 33.5px. Every heading
+was also swept: "LMS export" is now 15px at 600, and Settings'
+headings sit 5px higher, under the shorter buttons. Build is 32px and
+keeps its split corners. There were no console errors. The full suite
+passed (2272).
+
+47.4 to 47.6 are not built: they wait on his answers (roadmap 34).
+
+### 47.8 His answers (2026-12-15)
+
+He was shown the options at real size, in both themes.
+
+- **Fills: `--surface-3`.** A borderless control is filled with
+  `--surface-3`. Inside a grey box, a control takes the panel's colour
+  instead, so it still stands apart from the box.
+- **Seating's smallest names: a 10px floor.** The pen's second line
+  is the first line's size less 3px, as now, but never under 10px.
+  That is Apple's smallest size for the Mac. With an 11px floor, a
+  long name was cut short ("Bartholome...").
+- **Text fields: still open.** He asked how Google manages without
+  outlines. The answer is that it doesn't. Material 3 has two text
+  fields, and both carry a mark:
+  - a filled one, with a line along its bottom;
+  - an outlined one, which Google suggests where many fields sit
+    together, because it is the quieter of the two.
+
+**Found while answering.** The pen picture showed the surname on top.
+That is Demo's roster, not a change in the rule. Seating puts the first
+name on top when the roster stores first and last apart, and all 31 of
+MAT 106's students are stored that way. Demo's eight are stored only as
+"Alder, Nora", so the fallback cuts at the first space and the surname
+lands on top.
+
+### 47.9 Text fields: an outline at 3:1 (agreed 2026-12-15: C)
+
+He chose C. Of the four options shown, it is the one that keeps the
+shape (8px corners on every control).
+
+**The rule.** A text field keeps a 1px outline in a new grey,
+`--field-line`. That grey is 3:1 against the panel in each theme:
+`oklch(0.665 0.012 260)` in light and `oklch(0.535 0.012 260)` in
+dark. The outline turns to the accent while the field is being typed
+in, as now.
+
+**Why only text fields.** Everything else loses its outline: buttons,
+dropdowns, the stepper, the date and the boxes. A field is the one
+control with nothing else to show it is there when it is empty, so
+it is the one place a border is a signal and not a frame. Google's
+outlined text field is the same choice.
+
+**Fills: `--surface-3`.** A borderless control is filled with
+`--surface-3` (47.8). Inside a grey box it takes the panel's colour
+instead.
+
+### 47.10 Demo is made the way an instructor makes a course (his rule, 2026-12-15)
+
+His words: "demo should be storing everything, including names, the
+same way an instructor would in a real use case."
+
+**What was wrong.** `tools/demo_rescan.py` wrote Demo's files by hand:
+- `course.toml` as a string;
+- a roster with four keys (`name`, `sid`, `email`, `section`), and
+  no `first` or `last`;
+- the name "Alder, Nora" into the record.
+
+A real course is made differently:
+- `course init` makes it, and also writes `availability.toml`;
+- Settings saves its details;
+- a class list is imported (`roster import`), which stores `first`,
+  `last` and `skills`;
+- a build records `student.display` ("Nora Alder").
+
+So Seating, finding no `first` or `last`, cut "Alder, Nora" at the
+first space and put the surname on top. Every real course puts the
+first name there.
+
+**The rule.** The builder does what an instructor does:
+- `course init`;
+- `save_identity`, as Settings does;
+- an invented class list, written in the shape of the registrar's
+  export, and imported with `checkit-printit roster import`;
+- the record holds what a build would write.
+
+Nothing an instructor's tool writes is written by hand. The existing
+Demo was brought up to date the same way an instructor would: the
+class list imported into it (a merge, which keeps everything else),
+and the `availability.toml` that `course init` writes.
+
+### 47.11 Built: the flat look, the floor, Demo (2026-12-15)
+
+**Two tokens.** `--control` is `--surface-3`, the fill of every
+control; `--control-hover` is one step past it (the old `--line`
+grey), the fill under the mouse. Both are defined once, on the root,
+and each theme's own greys come through. `--field-line` is the 3:1
+grey of 47.9.
+
+**Controls.** Every button, icon button, dropdown, stepper, chip,
+`?`, run chip, toggle and the pull button is a fill with a
+transparent 1px edge. The edge stays, transparent, so that what
+signals with a border still has one to colour: Rebuild's amber, a
+tile's chosen state, a result's verdict, the dashed card that needs
+text. Hover changes the fill, not the edge. Inside the grey Import
+box the dropdown is the panel's colour (47.8); that rule sits before
+the dropdown's hover rule, which has the same weight and must win.
+
+**Boxes.** The card, the table frame (`.scroller`), the panel, the
+skill list, the form preview's ground and cards and header, the
+email tabs' box, a scan job, the review rows, the LMS file, the
+Import box, an empty state's command, the plain banner (now a light
+fill; its warning and waiting kinds keep their coloured edge), and
+the chosen email tab. Each is told from the page by its fill.
+
+**What keeps a grey border, and why.** The test that holds this
+(`test_no_thin_border_but_the_kept_ones`) names each one:
+- text fields, at 3:1 (47.9);
+- what floats over the page (the confirm box, Print's floating
+  panel, the peek): in the dark theme a shadow does not show;
+- pictures: scanned pages are white, and so is the light panel; and
+  Seating's room, drawn in a colour he picks, whose light default is
+  near-white on a near-white page;
+- dashed signals: drop here, nothing here yet, and a left-out
+  skill's chip, which copies the tile by shape rather than colour;
+- what is drawn by its border: the spinner and the verdict badge.
+
+Seating's floating panels draw with their own `--isle-line` and are
+unchanged. Lines that divide (table rows, section rules, the rail's
+edge) are unchanged.
+
+**The floor.** `NAME_SECOND_SMALLEST = 10` in `seating.js`; the pen's
+second line is `max(10, min(13, size - 3))`. The two dead sizes in
+`seating.css` (12px and 9px, always overridden by `fillCard`) are
+gone.
+
+**Demo.** `tools/demo_rescan.py` does 47.10, and
+`tests/test_demo_builder.py` holds it: the names come in through
+`roster import`, the course through `course init`, and the record
+holds `student.display`.
+
+**Checked.** Each new test was watched failing on the old sheet, and
+each kept-list entry was break-checked by removing it. Every tab of
+Demo was looked at in both themes, the rail included. A real mouse
+over a button and over the Import dropdown changed their fills; a
+real click in an empty text field turned its outline to the accent.
+No console errors.
