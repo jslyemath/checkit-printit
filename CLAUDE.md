@@ -374,14 +374,14 @@ before changing anything visual):
   |---|---|
   | a table | `makeTable` (DESIGN 24, 26.2): sorting, bands, frozen columns, sizing, rows. Every table in the app is one, Prior assessments' and the gradebook's included |
   | a student's name in a table | `nameColumns` (Last and First, frozen, ordered by the table's switch); the Roster adds its Pref pair |
-  | how roomy a table is, and its text | `--row-h`, `--ctl-h`, `--head-h`, and one heading and one cell, on `.dtable` (DESIGN 26.1): a tab may colour or align a column, never size, weight, space, case or pad it |
+  | how roomy a table is, and its text | `--row-h`, `--ctl-h`, `--head-h`, and one heading and one cell, on `.dtable` (DESIGN 26.1): a tab may colour or align a column, never size, weight, space, case or pad it. Weight everywhere: 400 what you read, 600 what names or is pressed, 700 only in a sentence (DESIGN 46.3) |
   | section bands | `sectionRuns`, `sectionBand`, through `makeTable`'s `bands` and `tail` |
   | frozen columns | a column's `pin: "left"` is a wish: `makeTable` freezes them up to a third of the scroller (`fitPins`; the leading name never thaws), numbers them, marks the last `.pinedge`, and `pinOffsets` places them. A name part is at most `NAME_MAX` (DESIGN 26.10) |
   | a dropdown | `select.psel` inside `selectArrow`'s box (the app's `chev`); every `<select>` is one. 32px, a table row's control height in a table |
-  | pick one of a few | `makeTrack` (DESIGN 26.6, 26.10): a rounded track with the choice filled in. The marks, Answer keys, Seating's section switch |
+  | pick one of a few | `makeTrack` (DESIGN 26.6, 26.10, 46.4): a borderless recess with the choice filled in; a size is `--track-r`, `--track-pad`, `--track-seg` set differently (`tight`; on a Seating island, the island's buttons, 46.6). The marks, Answer keys, Seating's section switch |
   | a menu | `showMenu` into the one `#menu` (DESIGN 35.5): a menu button's keyboard; the highlight follows the pointer moving. Print's Open and Build's arrow, the email card's Date |
   | two views in one space | `makeTabs` (DESIGN 35.5): folder tabs on a `.tabbox`, Left and Right between them. The email card's Template and Preview |
-  | a scrollbar | `scrollbar-color` on `:root`, nothing else; `.roundclip` clips one to rounded corners |
+  | a scrollbar | `scrollbar-color` on `:root`, nothing else, and no room kept for one that is not there (DESIGN 46.1); `.roundclip` clips one to rounded corners. A table's frame is its rows' height, up to the room |
   | a side panel | `.sidebtn` on the panel and on its `.siderail`, through `setDock` and `dockButton` (DESIGN 25); `--side-w`; the tween is `.slide` and `slidePanel` |
   | a paper's scanned pages, whole | `openPages` (DESIGN 31): every page one under another, in `#sheet`. Scans' pictures open it through `opensPaper` and `openRowPages`, with Unmatch on a page matched by hand (31.6); a row's warning glyph is `rowFlag` |
 

@@ -7817,3 +7817,233 @@ With it the instructions start 2.13in down, as in the mock.
 
 Left: the grid on a printed and scanned page (45.7's first check),
 a roadmap row.
+
+## 46. A table its own height; weight; the track (2026-12-11)
+
+Four things he saw on Demo's Print tab.
+
+### 46.1 A table is as tall as its rows (agreed 2026-12-11)
+
+**What he saw.** With Demo's eight rows, the table's frame ran to the
+bottom of the window, with 330px of empty frame under the last row; a
+collapsed section did the same. And a blank strip down the right of
+the frame, where a scrollbar would go, with nothing to scroll.
+
+**Measured.** Print's frame was 789px tall around 458px of rows
+(`body.tall .scroller { flex: 1 1 auto }`), and 17px of its width was
+kept empty for a vertical bar (`scrollbar-gutter: stable`) while the
+rows fitted.
+
+**Why it was that way.** The frame took the window so that a long
+table scrolls inside it: the Roster's 45 rows once put its sideways
+scrollbar 1362px below the screen (section 13). The strip came later,
+its comment saying it kept the bars from being the overlay kind.
+Taking the strip away on Demo and shortening the window showed that
+it does no such thing: the rows overflowed and a 15px bar was drawn
+in the usual way, taking its room. The strip only reserves the room
+in advance.
+
+**The rule.** A table's frame is as tall as its rows, and no taller
+than the room there is; past that it scrolls, as now, so a long
+table's bars stay on screen. No room is kept for a bar that is not
+there, on any table (Scans' matched table had the same strip).
+
+**The cost.** When a table grows past the room (a section opened, the
+window made shorter), the bar arrives and takes 15px of the width
+from the columns, and gives it back when the table fits again. Every
+app that draws its bars in the page does this.
+
+### 46.2 The version letters are centred
+
+His question: are the A and B in the version dropdowns centred top to
+bottom? Measured at six times the size, with a line through each box's
+middle: the letter's middle is within a fifth of a pixel of the box's,
+and the box sits 4px from the row's top and 4px from the line under
+it. The skill chips, the tiles, the variant dropdowns and the track's
+numbers are centred the same way. Nothing to change.
+
+### 46.3 Weight (agreed 2026-12-15)
+
+**What he saw.** The skill chips in the table are bold and the same
+skills on the tiles in the settings are not; the version letters and
+the variant dropdowns are bold and other values are not. Which should
+be?
+
+**Measured.** Four weights are in use on the one tab:
+
+| weight | where |
+|---|---|
+| 400 | the table's cells (26.1) |
+| 600 | headings (42), the tiles, the Include switches, the track's segments, **and the value in every dropdown** (version letter, variant, Import choices) |
+| 700 | **the table's skill chips**, the variant panel's slugs, the Versions number, a sorted column's heading, the footer counts |
+
+There was never a rule for controls. 26.1 decided the cells and 42
+the headings; each control took what looked right on the day. The
+chips are meant to copy the tiles' look (the comment over
+`.ptiles` says so), and the copy missed the weight.
+
+**What design systems do.** Primer, Fluent, Material and Apple agree
+on the main line: the value in a field or dropdown is the text's
+ordinary weight, because it is something you read; a heading and the
+words on a button are heavier, because they name something or are
+pressed. Bold (700) is for emphasis inside a sentence.
+
+**The rule**, as recommended and agreed:
+
+1. **400 for what you read**: cells, and the value a dropdown or box
+   holds (A, "Any method", "None", the Versions number).
+2. **600 for what names or is pressed**: headings, buttons, switches,
+   the track's segments, and a skill's slug wherever it appears
+   (tile, chip, the variant panel's slug), because a slug is a name.
+3. **700 only inside a sentence**, for the number that matters (the
+   footer's counts). A sorted heading is told by its colour and arrow.
+
+**Swept, not read**: every visible button, dropdown and box on every
+tab of Demo, with its weight. Beyond the Print tab's, the sweep found
+the buttons split: Print's own (`pbtn`, `ptoggle`, Build) are 600 and
+the plain `button` (Update form's "Push it", Settings' buttons, "Open
+Settings") is 400, because the base rule sets no weight. Under the rule
+a button is 600, so the base rule says so. What is a list rather than a
+button keeps the reading weight: a row link (26, "row links are weight
+400"), a menu's items, a section band's toggle. Each of those already
+sets `font: inherit`, which takes the text's 400, so no exception is
+written. Every weight the rule moves:
+
+| | was | now |
+|---|---|---|
+| the base `button` | 400 | 600 |
+| a dropdown's value (`select.psel`) | 600 | 400 |
+| the Versions number (`.pstepper input`) | 700 | 400 |
+| a skill chip (`.pchip`), a variant's slug (`.pvarslug`) | 700 | 600 |
+| a count badge (`.pbadge`) | 700 | 600 |
+| a sorted heading | 700 | 600, a heading's |
+| the email card's field pills (`.mailpill`), Seating's "Start a room" | 500 | 600 |
+| the page title's placeholder | 500 | 600, the title's |
+
+**Not under the rule**: Seating's room (seat cards, their letters, the
+group tags, the desk shapes) is a picture of the room, like a printed
+chart, and keeps its own type, as 26.1 lets a picture do. The `+` in
+the two round add buttons is a glyph, drawn with a character.
+
+**Found and not changed**: the base button's corners are 6px
+(`--r-sm`); Print's buttons, the dropdowns and the track are 8px,
+which 26.10 says anything pressed is. A roadmap row.
+
+### 46.4 The track (agreed 2026-12-15: A)
+
+**What he saw.** The rounding of the Answer keys and Per page tracks,
+and the room around them, look off.
+
+**Measured.** The corners follow 26.10: the track's 8px, each segment
+8 less the 1px border and 2px padding, so the two curves run parallel.
+That part is ordinary. Six libraries' source, read for this:
+
+| | track corner | gap inside | selected corner | border on the track |
+|---|---|---|---|---|
+| Ant Design | 6 | 2 | 4 (6 - 2) | none |
+| shadcn/ui | 10 | 3 | 8 | none |
+| Mantine | its radius | 4 | its radius - 4 | none |
+| Radix Themes | the theme's | 1 | the track's - 1 | an inset shadow |
+| Primer | 6 | 0, the knob covers the border | 6 | yes |
+| Chakra | 4 | -- | the track's | an inset shadow |
+| ours | 8 | 2 | 5 | yes, and a gap |
+
+Ours is the one that has both a border and a gap. The libraries with a
+gap draw no border; Primer, which draws one, leaves no gap. Ours shows
+three edges in 3px: the light border, a 2px band of the track, then
+the green, and the band reads as a misregistration.
+
+And **Per page sits 4px under its heading** where every other section
+on the panel has 8px (`.pdependent`'s own gap). No reason was
+recorded. It becomes 8px whichever look is chosen.
+
+**The options**, drawn on Demo from copies of the real control:
+
+- **A**: no border, 3px gap, the segment's corner 5. The track is a
+  recess, as in Ant, shadcn, Mantine and Apple. It would be the panel's
+  one control without a border.
+- **B**: the border, no gap, the segment's corner 7 (8 less the
+  border). The chosen segment fills to the border, as in Primer.
+- **C**: the border and a 3px gap, the segment's corner 4: today's
+  look with a wider band.
+
+**He chose A.** The track is a recess: no border, 3px padding, still
+32px tall, each segment's corner the track's 8 less the 3. The
+padding, the segment's height and the corner become the track's own
+three settings (`--track-pad`, `--track-seg`, `--track-r`), so a size
+of it is those three set differently and not its rules drawn again:
+`tight` (the Progress drill-in) is a 22px segment, and the island
+below is another. A Scans row still waiting for a mark kept its amber
+by outlining the track's border; with no border, the amber line is
+drawn inside the edge (an inset shadow), the same width.
+
+### 46.6 Seating's section switch, and every other "pick one"
+
+**What he saw.** The section switch in Seating's top-left island has
+looked wrong for a while; his guess, a different parent.
+
+**Measured.** It is the one track already (`makeTrack`, 26.6); what is
+wrong is where it sits. Seating draws its controls on islands, floating
+cards with a 12px corner, 5px padding and a border, whose buttons are
+34px with 8px corners. The track went onto an island as it is drawn in
+a panel, so:
+
+- **two frames**: the island's border and, 5px inside it, the track's
+  own, the curves 12px and 8px and not parallel;
+- **no recess**: Seating points the track's colours at the island's,
+  so the recess was the island's own colour and only its border showed;
+- **the wrong size**: the island is 44px tall where the two other
+  corner islands are 46px, and the chosen section is 26px with 5px
+  corners, 9px from the island's edge, where every other island's
+  chosen button is 34px, 8px corners, 6px in.
+
+**The rule.** On an island the island is the track's frame. The track
+draws no recess (no padding, no fill of its own) and its segments are
+the island's buttons' size: 34px, 8px corners. By the three settings
+of 46.4, not rules of its own. Seating's colours stay pointed at the
+island's.
+
+**The inventory**, every control that picks one of several:
+
+| control | built with | verdict |
+|---|---|---|
+| Scans' and Progress's marks | the track | right |
+| Answer keys, Per page | the track | right |
+| Seating's section switch | the track | right control, wrong frame: above |
+| the email card's Template / Preview | `makeTabs` | separate on purpose (his: a switch there "looks unprofessional") |
+| Seating's mode rail (People, Groups, Seats, Printing) | the island's buttons | navigation: it changes which tools are on screen and folds on a narrow window. 26.6 keeps the nav off the track |
+| Seating's backgrounds and group colours | swatches | a palette painted in what it offers; not a choice of words |
+| every `<select>` | `psel` (26.7) | right |
+
+Nothing else picks one of several by hand: every `role="radio"` and
+`radiogroup` in the app comes from `makeTrack`.
+
+### 46.5 Built, and what is left
+
+46.1 built 2026-12-11: `body.tall .scroller` is `flex: 0 1 auto`, and
+`scrollbar-gutter` is gone from the stylesheet (the full-window tables
+and Scans' matched table). `test_a_table_is_as_tall_as_its_rows`; each
+of its two checks failed with the old rule put back. On Demo: Print's
+frame 460px around 458px of rows, 320px with 820 collapsed (clicked),
+Roster and Progress their rows plus the sideways bar; a 480px window
+stopped Print's frame above the footer, scrolling, with a 15px bar.
+`Scratch 48` is no longer in the courses folder, so the overflow was
+made by shortening the window instead.
+
+46.3, 46.4 and 46.6 built 2026-12-15: `test_weight_follows_one_rule`
+and `test_the_track_is_a_recess`, each watched failing first. On Demo,
+the sweep of every tab again: every button 600 but the list-like ones
+(row links, band toggles, menu items, the `?`), every dropdown's value
+and box's number 400, no 500 or 700 left in the interface. The sweep
+also caught `button.act` ("Clear all", "Discard", "Open Settings") at
+400, its `font: inherit` undoing the base rule; it is 600 now. Print's
+track measured 32px, no border, the chosen segment 26px, 5px corner,
+3px in; Per page 8px under its heading. Seating's three corner islands
+all 46px, the chosen control 34px, 8px corners, 6px in; 830 clicked and
+back. The first build had the island's `--track-pad: 0`, and the chosen
+section came out square: `calc(8px - 0)` is invalid CSS, a bare 0 not
+being a length, so the browser dropped the corner. `0px`, and the test
+now asks for it.
+
+Left: the base button's 6px corners against 8px everywhere else that
+is pressed (roadmap).

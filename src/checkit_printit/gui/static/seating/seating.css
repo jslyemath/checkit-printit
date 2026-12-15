@@ -210,7 +210,7 @@
   display: block;
   margin: 12px auto 0;
   padding: 7px 14px;
-  font: inherit; font-size: 13px; font-weight: 500;
+  font: inherit; font-size: 13px; font-weight: 600;
   color: #fff;
   background: var(--isle-key);
   border: 0; border-radius: 999px;
@@ -376,8 +376,17 @@
 /* The section switch is the app's one choice control (`.track`), in the
    island's colours: the island is a scope of its own, so the track's
    tokens are pointed at the island's here rather than the track drawn
-   a second time. */
+   a second time.
+
+   And at the island's size (DESIGN 46.6). The island is the track's
+   frame, so the track draws no recess, and its segments are the
+   island's buttons: 34px, 8px corners. As a panel's track it sat a
+   second frame 5px inside the island, 26px segments 9px in, the
+   island 44px tall beside its 46px neighbours. */
 #seat-sections.track {
+  --track-pad: 0px;
+  --track-seg: 34px;
+  --track-r: 8px;
   --surface-2: var(--isle);
   --surface-3: var(--isle-2);
   --line: var(--isle-line);

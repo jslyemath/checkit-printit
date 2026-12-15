@@ -698,6 +698,104 @@ def test_main_has_one_gutter():
         "main no longer uses --gutter for its side padding")
 
 
+def test_a_table_is_as_tall_as_its_rows():
+    """DESIGN 46.1. A table's frame grows to its rows and no further,
+    and shrinks to the room there is, where it scrolls. It used to grow
+    to the window: Demo's eight rows sat in a 789px frame, 330px of it
+    empty. No room is kept for a scrollbar that is not there: a 17px
+    strip ran down every frame whose rows fitted.
+    """
+    css = strip_comments(read("style.css"))
+    frame = re.findall(r"(?m)^body\.tall \.scroller\s*\{([^}]*)\}", css)
+    flex = [re.search(r"flex:\s*([^;]+);", body) for body in frame]
+    flex = [f.group(1).strip() for f in flex if f]
+    assert flex == ["0 1 auto"], (
+        "a full-window table's frame should be `flex: 0 1 auto` (its rows' "
+        "height, shrinking to the room), found %r" % flex)
+    assert "scrollbar-gutter" not in css, (
+        "a frame keeps room for a scrollbar it does not have")
+
+
+def rule_body(css, selector):
+    """The declarations of the one rule written for exactly `selector`."""
+    found = re.findall(r"(?m)^" + re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    assert len(found) == 1, "%d rules for %r" % (len(found), selector)
+    return found[0]
+
+
+def declared(body, prop):
+    m = re.search(r"(?:^|[;{\s])" + re.escape(prop) + r"\s*:\s*([^;]+);", body)
+    return m.group(1).strip() if m else None
+
+
+def test_weight_follows_one_rule():
+    """DESIGN 46.3. 400 for what you read (cells, a dropdown's value, a
+    box's number); 600 for what names or is pressed (headings, buttons,
+    a skill's slug); 700 only inside a sentence (`<b>`). Before it the
+    Print tab alone used 400, 500, 600 and 700: the chips 700 and the
+    tiles they copy 600, the dropdowns' values 600, buttons 400 on two
+    tabs and 600 on a third.
+    """
+    css = strip_comments(read("style.css"))
+    seating = strip_comments(read(os.path.join("seating", "seating.css")))
+    want = {
+        "button": "600",
+        "button.act": "600",
+        "select.psel": "400",
+        ".pstepper input": "400",
+        ".pchip": "600",
+        ".pvarslug": "600",
+        ".pbadge": "600",
+        ".mailpill": "600",
+    }
+    for selector, weight in want.items():
+        got = declared(rule_body(css, selector), "font-weight")
+        assert got == weight, "%s is weight %s, not %s" % (selector, got, weight)
+    assert declared(rule_body(seating, ".startroom"), "font-weight") == "600"
+    assert "font-weight" not in rule_body(
+        css, "th button.sort.primary-sort"), "a sorted heading has its own weight"
+    # The only weights the interface sets. The two round `+` buttons draw
+    # a glyph with a character, and are left as they are.
+    glyphs = {".dropzone-plus", ".plusbtn"}
+    for name, sheet in (("style.css", css), ("seating.css", seating)):
+        for selector, body in re.findall(r"(?m)^([^{}@\n][^{}]*)\{([^}]*)\}", sheet):
+            weight = declared(body, "font-weight")
+            if weight is None or weight in ("400", "600"):
+                continue
+            if name == "seating.css" or selector.strip() in glyphs:
+                continue            # the room is a picture (DESIGN 46.3)
+            pytest.fail("%s: %s sets weight %s" % (name, selector.strip(), weight))
+
+
+def test_the_track_is_a_recess():
+    """DESIGN 46.4, his choice A: no border, 3px of recess round the
+    chosen segment, the segment's corner the track's less the padding.
+    It had a border and a 2px gap: three edges in 3px. And DESIGN 46.6:
+    on a Seating island the island is the frame, so the track draws no
+    recess and its segments are the island's 34px buttons.
+    """
+    css = strip_comments(read("style.css"))
+    seating = strip_comments(read(os.path.join("seating", "seating.css")))
+    track = rule_body(css, ".track")
+    assert declared(track, "border") in ("0", "none"), "the track has a border"
+    assert declared(track, "--track-pad") == "3px"
+    assert declared(track, "padding") == "var(--track-pad)"
+    pick = rule_body(css, ".track > .trackpick")
+    assert declared(pick, "height") == "var(--track-seg)"
+    assert declared(pick, "border-radius") == "calc(var(--track-r) - var(--track-pad))"
+    assert declared(rule_body(css, ".track > input.trackbox"), "border-radius") \
+        == "calc(var(--track-r) - var(--track-pad))"
+    assert "border-color" not in rule_body(css, ".matched-row.undecided .track"), (
+        "an undecided row's amber is drawn on a border the track no longer has")
+    isle = rule_body(seating, "#seat-sections.track")
+    # `0px`, not `0`: the setting is subtracted in `calc()`, where a bare
+    # 0 is invalid and the browser drops the corner (it came out square).
+    assert declared(isle, "--track-pad") == "0px"
+    assert declared(isle, "--track-seg") == "34px"
+    # Per page's heading is as far from its track as every other section's.
+    assert declared(rule_body(css, ".pdependent"), "gap") == "var(--s2)"
+
+
 def test_every_page_heading_is_a_pagename(html):
     """Progress drew its heading at 18px while the other six drew 20px.
 

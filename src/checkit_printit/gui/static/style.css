@@ -514,8 +514,13 @@ main {
 
 .dirty { color: var(--dirty); font-size: 13px; }
 
+/* A button's words are semibold (DESIGN 46.3): 400 for what you read,
+   600 for what names or is pressed. What is a list rather than a button
+   -- a row link, a menu's items, a section band -- sets `font: inherit`
+   and so reads at the text's 400 with no exception written. */
 button {
   font: inherit;
+  font-weight: 600;
   padding: 6px 12px;
   border-radius: var(--r-sm);
   border: 1px solid var(--line);
@@ -544,6 +549,7 @@ button.act {
   color: var(--muted);
   font: inherit;
   font-size: var(--t-md);
+  font-weight: 600;      /* pressed, so semibold; the grey keeps it quiet */
   padding: var(--s1) var(--s2);
   border-radius: var(--r-sm);
   cursor: pointer;
@@ -948,7 +954,7 @@ th button.sort:hover { color: var(--ink); }
 th button.sort.sorted { color: var(--accent); }
 /* The primary key carries the weight; the tiebreakers are dimmer. */
 th button.sort.sorted { opacity: .75; }
-th button.sort.primary-sort { opacity: 1; font-weight: 700; }
+th button.sort.primary-sort { opacity: 1; }
 
 /* The reset sits over the drop column's empty heading, pushed right so
    it does not read as a label for the links beneath it.
@@ -975,7 +981,12 @@ th.actions-head:not(:has(.sort, .nosort)) { text-align: right; }
    rightmost column -- could not be seen at all. The table now scrolls
    inside the window instead of making the page tall, which puts the
    horizontal bar at the bottom of the screen where it belongs and keeps
-   the headings in view down all 45 rows. */
+   the headings in view down all 45 rows.
+
+   No taller than its rows, though (DESIGN 46.1). The frame grows to
+   them and stops; given less room than that, it shrinks to the room and
+   scrolls. Taking the whole window left Demo's eight rows in a 789px
+   frame, 330px of it empty, and the same under a collapsed section. */
 .scroller {
   overflow-x: auto;
   background: var(--panel);
@@ -1028,13 +1039,16 @@ body.tall main {
   padding-bottom: var(--s5);
 }
 body.tall .view { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
-body.tall .scroller { flex: 1 1 auto; min-height: 0; overflow: auto; }
+body.tall .scroller { flex: 0 1 auto; min-height: 0; overflow: auto; }
 
-/* Both bars always drawn, never the overlay kind: a bar that appears
-   only once you are already scrolling cannot tell you there is more to
-   the right, which was the whole complaint. Their look is the app's one
-   scrollbar, at the top of this file. */
-body.tall .scroller { scrollbar-gutter: stable; }
+/* No room kept for a bar that is not there. This was
+   `scrollbar-gutter: stable`, said to keep the bars from being the
+   overlay kind; it does not. With it gone and the rows overflowing,
+   the bar is drawn in the page as before, 15px, taking its room
+   (measured on Demo, 2026-12-11). All it did was keep 17px blank down
+   every frame whose rows fitted. The cost of its going: a table
+   growing past the room loses 15px of width to the bar as it arrives.
+   The bars' look is the app's one scrollbar, at the top of this file. */
 
 /* The headings stay put while the rows move under them. */
 body.tall #roster thead th {
@@ -1215,7 +1229,6 @@ th, td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   background: var(--surface-1);
   border-color: var(--accent);
 }
-.pagetitle::placeholder { font-weight: 500; }
 
 /* ---- Runs ------------------------------------------------------------
    A row that opens something. Not underlined -- the instructor's
@@ -1744,7 +1757,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   color: var(--ink-2);
   font: inherit;
   font-size: var(--t-md);
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   -webkit-user-select: none;
   user-select: none;
@@ -2268,7 +2281,6 @@ table.matched {
 .scroller:has(table.matched) {
   max-height: clamp(240px, calc(100vh - 320px), 540px);
   overflow: auto;
-  scrollbar-gutter: stable;
 }
 .scroller:has(table.matched) thead th {
   position: sticky;
@@ -2491,16 +2503,25 @@ table.unplaced td { white-space: normal; }
 
    **A rounded rectangle, not a pill** (26.10): a pill here is a label
    or a status (chips, badges); anything pressed has a button's 8px
-   corners. Each segment's corners are the track's less the 2px padding
-   and 1px border, so the two curves run parallel. */
+   corners. Each segment's corners are the track's less its padding,
+   so the two curves run parallel.
+
+   **A recess, with no border** (DESIGN 46.4, his choice). It had a
+   border and a 2px gap as well, three edges in 3px; the libraries
+   with a gap draw no border. Three settings make a size of it, so a
+   size is these set differently and never the rules drawn again:
+   `--track-r` the corner, `--track-pad` the recess round the chosen
+   segment, `--track-seg` a segment's height. */
 .track {
   --track-r: var(--r-md);
+  --track-pad: 3px;
+  --track-seg: 26px;
   display: inline-flex;
   align-items: center;
   flex-wrap: nowrap;
   gap: 0;
-  padding: 2px;
-  border: 1px solid var(--line);
+  padding: var(--track-pad);
+  border: 0;
   border-radius: var(--track-r);
   background: var(--surface-2);
   line-height: 1;
@@ -2511,10 +2532,10 @@ table.unplaced td { white-space: normal; }
   align-items: center;
   justify-content: center;
   min-width: 34px;
-  height: 26px;
+  height: var(--track-seg);
   padding: 0 var(--s2);
   border: 0;
-  border-radius: calc(var(--track-r) - 3px);
+  border-radius: calc(var(--track-r) - var(--track-pad));
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -2540,10 +2561,10 @@ table.unplaced td { white-space: normal; }
 .track > input.trackbox {
   width: 44px;
   min-width: 0;
-  height: 26px;
+  height: var(--track-seg);
   padding: 0;
   border: 0;
-  border-radius: calc(var(--track-r) - 3px);
+  border-radius: calc(var(--track-r) - var(--track-pad));
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -2559,7 +2580,8 @@ table.unplaced td { white-space: normal; }
    the widest thing in a row of plain text and carries the column; in
    the panel it sits under two short lines beside a small page, and
    at the table's size it was the loudest thing there. */
-.track.tight > .trackpick { min-width: 28px; height: 22px; padding: 0 var(--s1); }
+.track.tight { --track-seg: 22px; }
+.track.tight > .trackpick { min-width: 28px; padding: 0 var(--s1); }
 .track.tight > .trackpick .glyph {
   --glyph-size: 14;
   width: 14px;
@@ -2774,7 +2796,8 @@ button.jobchip[aria-pressed="true"] {
    `td input.invalid`, whose comment makes the same promise this
    does, that nothing is saved until it is dealt with. */
 .matched-row.undecided .track {
-  border-color: var(--warn);
+  /* Inside the edge: the track has no border to colour (DESIGN 46.4). */
+  box-shadow: inset 0 0 0 1px var(--warn);
   background: color-mix(in srgb, var(--warn) 10%, transparent);
 }
 
@@ -3821,7 +3844,8 @@ button.pbtn svg { width: 16px; height: 16px; --glyph-size: 16; }
   flex-direction: column;
   gap: var(--s3);
 }
-/* The card above the table is its own height; the table takes the rest. */
+/* The card above the table is its own height; the table its rows', up
+   to the rest (DESIGN 46.1). */
 .ptable > .presult { flex: 0 0 auto; }
 .ppanel {
   overflow-y: auto;
@@ -3888,7 +3912,7 @@ select.psel {
   color: var(--ink);
   font: inherit;
   font-size: var(--t-md);
-  font-weight: 600;
+  font-weight: 400;      /* a value, read (DESIGN 46.3) */
   cursor: pointer;
 }
 select.psel:hover { border-color: var(--line-strong); }
@@ -3934,7 +3958,7 @@ button.ppull.failed, button.ppull.failed:hover:not(:disabled) {
 .presponses b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .pdependent {
   display: grid;
-  gap: var(--s1);
+  gap: var(--s2);
   padding-top: var(--s2);
   border-top: 1px dashed var(--line-strong);
 }
@@ -3993,7 +4017,7 @@ button.ptile.pexcl {
   align-items: center;
   border-radius: var(--r-md);
 }
-.pvarslug { font-size: var(--t-md); font-weight: 700; }
+.pvarslug { font-size: var(--t-md); font-weight: 600; }
 .pvar select.psel { background-color: var(--surface-2); }
 .pvar.pneed .pvarslug { color: var(--warn); }
 .pvar.pneed select.psel {
@@ -4033,7 +4057,7 @@ button.ptile.pexcl {
   color: var(--ink);
   font: inherit;
   font-size: var(--t-md);
-  font-weight: 700;
+  font-weight: 400;      /* a value, read (DESIGN 46.3) */
   text-align: center;
 }
 .pstepper input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
@@ -4198,7 +4222,7 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
   border: 1px solid transparent;
   border-radius: var(--r-sm);
   font-size: var(--t-sm);
-  font-weight: 700;
+  font-weight: 600;      /* the tiles' weight: a chip copies a tile */
   white-space: nowrap;
 }
 .pchip.pk-own, .pchip.pk-ovr {
@@ -4368,7 +4392,7 @@ button.ptoggle[aria-pressed="false"] svg { opacity: .55; }
   background: var(--warn);
   color: var(--surface-1);
   font-size: var(--t-xs);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 /* Unsaved: a dot, as on the rail. */
