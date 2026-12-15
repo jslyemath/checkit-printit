@@ -8355,3 +8355,163 @@ Demo was looked at in both themes, the rail included. A real mouse
 over a button and over the Import dropdown changed their fills; a
 real click in an empty text field turned its outline to the accent.
 No console errors.
+
+## 48. Seating, read from across a room (2026-12-15)
+
+He looked at Seating after the flat look and asked for six things.
+Each was measured on Demo before anything was decided.
+
+### 48.1 Names on a card: semibold
+
+His words: since the names are meant to be projected, "they should
+be some sort of semibold". Measured: the first line is 700 (bold) and
+the second, the surname, is 400 in the faint grey -- on a projector,
+the thin one. **The surname is 600; the first name stays 700.** Built
+first with both at 600, he answered: "don't change the big name. I
+liked it bold like it was." So the line that was thin is semibold and
+the line that read well is untouched.
+
+46.3 left the room's type to itself, as a picture; this is his rule
+for that picture, written into Seating's sheet.
+
+### 48.2 The mode bar: 13px, 600
+
+He asked whether its words were under our smallest size and lighter
+than before. Measured: 11px, and every mode but the chosen one 400
+(`.ibtn` resets its font to the page's). Neither has changed in
+weeks; what changed is that every other button in the app became 13px
+at 600 (47.1, 46.3), so the bar is now the one small, thin thing on
+screen. A mode is a button: **13px (`--t-md`) and 600, every mode.**
+The chosen one is told by its fill, as it is now.
+
+### 48.3 The `...` button: centred
+
+Measured: its dots sit 2px above the button's centre. The round
+button is `display: block`, so its icon rides the baseline of a 24px
+line, as a letter would. **`display: grid; place-items: center`** on
+the round button, which also centres the `+` it holds in other modes.
+
+### 48.4 A dropped card slides from where it was let go
+
+His words: it "should flow from the let go position, not from where
+the student used to be". The cause: on release the ghost is removed,
+and the tween (`flipPeople`) then reads each card's starting place from
+the real card -- which never left its old chair. A card dragged from
+the unseated column had no starting place at all, and appeared.
+**The ghost's box at release is the dragged student's starting place.**
+The person displaced by the drop still slides from the chair they are
+leaving. A click-then-click move is unchanged: there is no ghost, and
+the old chair is where the eye was.
+
+### 48.5 Icons: one size in every corner, one way of drawing
+
+Measured, every icon in Seating: each is drawn on a 24-unit grid with
+a 1.7 stroke, so its line on screen is set by the size it is drawn at.
+- **Save was 17px.** The 22px size, set so an icon balances the text
+  beside it, was written for the top-right and bottom-left panels and
+  not the top-left, where Save sits beside "820". So the floppy was
+  smaller and its line thinner (1.2px against 1.56px). **One rule sizes
+  an icon in any corner panel.**
+- **The fullscreen corners and the floppy are square-cornered**, and
+  the corners run to the very edge of the box. Their neighbours (the
+  card, the bubble, the camera) have rounded corners and sit inside.
+  **Both are redrawn with rounded corners**: fullscreen and its
+  "leave" twin inset to the box the others use, and the floppy (and
+  its Save-all twin) as a rounded body with a cut corner.
+- **`-` and `+` beside the fullscreen icon are text**, and their lines
+  are thinner than an icon's. **They become icons**, in the same stroke.
+
+### 48.6 Built (2026-12-15)
+
+All five, as written above, in `seating.css`, `seating.js` and
+`index.html`. The round button's typed `+` in Groups and Seats became
+the same plus icon as the zoom island's, for the reason 48.5 gives;
+its glyph-only declarations (a 24px size, a 500 weight) went with it.
+The short window's 10px for the mode bar went too.
+
+**Measured after, on Demo** (a table added and Nora dragged in, then
+dropped unsaved by a reload):
+- names 700 over 600, in the room and in the column;
+- the mode bar 13px at 600 on every mode, and in a 600px-tall window
+  every word inside its 44px button and clear of its icon;
+- the `...` button's dots, and Groups' plus, 0px from centre;
+- Save, zoom out, zoom in, fullscreen and the top-right icons all 22px
+  with a 1.56px line;
+- a drag from chair A to C: first frame (630, 525), exactly where the
+  ghost was let go, where before it was (317, 281), chair A. A drag in
+  from the column: first frame at the ghost, where before the card
+  appeared with no slide.
+
+Six tests, each watched failing on the old code
+(`test_a_name_on_a_card_is_semibold`, `test_the_mode_bar_reads_as_buttons`,
+`test_the_round_button_centres_what_it_holds`,
+`test_an_icon_in_any_corner_is_one_size`,
+`test_seating_icons_are_drawn_one_way`,
+`test_a_dropped_card_starts_where_it_was_let_go`).
+
+**Seen and not changed**: a scroll of the whole window on choosing a
+mode. Withdrawn in 48.10: it was the browser tool, not the app.
+
+### 48.7 The bar's icons: 22px (agreed 2026-12-15)
+
+Measured: 19px, a 1.35px line, the smallest and thinnest icons in
+Seating, sized when the words under them were 11px. Shown at 19 and
+22 beside 13px semibold words, he chose 22: **the bar's icons are the
+corner icons' size**, 22px (19px in a short window, as the corners'
+are), and so the same 1.56px line.
+
+### 48.8 The first name has a ceiling (his ask, 2026-12-15)
+
+His words: cap the first name "around the size of what a 6-7
+character name currently is", so a name like "Lil" is not huge beside
+the average. Measured with the app's own `nameSize` on invented names:
+six and seven letters land between 20 and 32 by letter width, and in
+the middle at **26** (Nathan, Gideon, Juliana, Harriet). Three- and
+four-letter names took 32. **The sizes start at 26**: 32 and 29 are
+taken off the list, so a short name takes 26 and a long one still
+shrinks as it did.
+
+### 48.9 One grey for a control at rest (his observation, 2026-12-15)
+
+He saw the bar's words and icons darker than the sidebar's, and the
+`...` menu's words much brighter than both. Measured, dark theme:
+- the sidebar's words and icons, at rest: 0.855 (`--ink-2`);
+- Seating's island buttons (the bar, the corners, 820/830, the zoom
+  readout) and the furniture menu's tiles: 0.700 (`--isle-dim`),
+  which is the app's caption grey, not a control's;
+- the `...` menu's words 0.955 (`--isle-ink`), its icons 0.700.
+
+**The rule, the sidebar's:** a control at rest, its word and its
+icon, is `--ink-2`'s grey; under the pointer or chosen, full ink.
+The islands are dark in both themes and carry the dark theme's own
+greys, so the island gets `--isle-ink-2`, the dark `--ink-2`, and a
+test holds the two equal. `--isle-dim` stays for what is read rather
+than pressed: counts, captions, hints.
+
+### 48.10 The scroll was the browser tool's (withdrawn 2026-12-15)
+
+48.6 reported that choosing a mode scrolled the window 46px. He could
+not see it. Clicked by position instead of by reference, Groups
+changed mode and the window did not move. The browser tool scrolls a
+button into view before a click by reference, and the bar sits at the
+window's bottom edge. What is real underneath: on Seating the main
+area is 46px taller than the window, which is why the tool could
+scroll at all; a wheel over the sidebar likely can too. A roadmap
+item, smaller than the one it replaces.
+
+### 48.11 Built: 48.7-48.9 (2026-12-15)
+
+Measured after, on Demo, dark theme, the pointer on empty canvas:
+- the bar's icons 22px, its words and icons 0.855;
+- the corner buttons and the zoom readout 0.855; a chosen switch keeps
+  its dark ink on the green;
+- the `...` menu's words and icons both 0.855;
+- the sidebar 0.855;
+- under the pointer, a mode's word 0.955;
+- `nameSize`: "Lil" 26 (was 32), "Nathan" 26, "Matthew" 20.
+
+Three tests, each watched failing on the code before:
+`test_the_bars_icons_are_the_corners_size`,
+`test_a_first_name_is_at_most_26px`,
+`test_a_control_at_rest_is_the_sidebars_grey` (which also holds
+`--isle-ink-2` equal to the dark `--ink-2`).

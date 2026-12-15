@@ -214,7 +214,9 @@ const PEN_CARD_W = 74;
 //: and the largest its name is drawn at, since a short one would
 //: otherwise take a size that is taller than the card.
 const PEN_NAME = 13;
-const NAME_SIZES = [32, 29, 26, 23, 20, 17, 15, 13];
+/* 26 at most (DESIGN 48.8, his ask): about what a six- or seven-letter
+   name is drawn at. 32 put "Lil" twice the size of the class around it. */
+const NAME_SIZES = [26, 23, 20, 17, 15, 13];
 const NAME_SMALLEST = 11;
 // A card's second line is never smaller than this (DESIGN 47.8): Apple's
 // floor for the Mac. The first line less 3px reached 8px on a long name.
@@ -317,6 +319,11 @@ const ICON = {
   // the modes that open a list rather than add a thing. Vertical,
   // which is also the direction the list unrolls.
   more: "O12,5,1.7|O12,12,1.7|O12,19,1.7",
+  /* Zoom out, zoom in, and the round button's add. Typed characters
+     until DESIGN 48.5: a font's minus and plus are thinner than an
+     icon's line, and sat beside the fullscreen corners looking it. */
+  minus: "M5 12h14",
+  plus: "M5 12h14|M12 5v14",
   // A die. The shuffle needed a glyph that is not the swap arrows,
   // which already mean "by group or by seat" one drawer over.
   /* A five-pip face. The pips are zero-length strokes rather than
@@ -343,7 +350,11 @@ const ICON = {
   groups: "R3,4,18,7,1.5|R3,14,8,6,1.5|R14,14,7,6,1.5",
   upnext: "M20.5 4.5h-17A1.5 1.5 0 0 0 2 6v9a1.5 1.5 0 0 0 1.5 1.5H7v4"
     + "l5-4h8.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5z",
-  grow: "M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5",
+  /* Four corners, rounded like every other icon here and inside the
+     same box (DESIGN 48.5). Square L's to the very edge read bigger
+     and heavier than their neighbours. */
+  grow: "M8.5 4H6a2 2 0 0 0-2 2v2.5|M15.5 4H18a2 2 0 0 1 2 2v2.5"
+    + "|M8.5 20H6a2 2 0 0 1-2-2v-2.5|M15.5 20H18a2 2 0 0 0 2-2v-2.5",
   // Two ways round: the button says which one is in force and
   // turning it is what the arrows are for.
   swapby: "M4 8h13l-3-3M20 16H7l3 3",
@@ -362,8 +373,15 @@ const ICON = {
      ambiguity reported against bins used this way. It is an open
      arrow rather than a closed circle, because a closed circular
      arrow reads as "refresh". */
-  save: "M4.5 3.5h11l4 4v13h-15z|M7.5 3.5v6h7v-6|M7.5 20v-6h9v6",
-  saveall: "M8.5 8h7l3.5 3.5V21h-10.5z|M11 8v3.5h4V8|M11 21v-4h5v4"
+  /* Rounded, like the rest (DESIGN 48.5): it was the one square
+     body in the set. The "all" twin is the same floppy, smaller, with
+     the sheet behind that revert-all wears too. */
+  save: "M6 4h9.2a2 2 0 0 1 1.4.6l2.8 2.8a2 2 0 0 1 .6 1.4V18a2 2 0 0 1-2 2H6"
+    + "a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z|M8 4v3.5a1 1 0 0 0 1 1h5.5a1 1 0 0 0 1-1V4"
+    + "|M16.5 20v-5a1 1 0 0 0-1-1h-7a1 1 0 0 0-1 1v5",
+  saveall: "M9.5 8H17l3 3v7.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 8 18.5v-9"
+    + "A1.5 1.5 0 0 1 9.5 8z|M10.5 8v2.2a.8.8 0 0 0 .8.8h3.4a.8.8 0 0 0 .8-.8V8"
+    + "|M17.5 20v-3.2a.8.8 0 0 0-.8-.8h-5.4a.8.8 0 0 0-.8.8V20"
     + "|M4.5 16V5.5a1.5 1.5 0 0 1 1.5-1.5h7.5",
   revert: "M4.5 11.5h9a5.5 5.5 0 1 1-5.5 5.5"
     + "|M4.5 11.5l4-4M4.5 11.5l4 4",
@@ -389,7 +407,8 @@ const ICON = {
   tag: "M2 12a5 5 0 0 1 5-5h10a5 5 0 0 1 0 10H7a5 5 0 0 1-5-5z"
     + "|M7.5 12h9",
   projector: "R2,7,14,10,2|M16 11l5-3v8l-5-3z|O9,12,2.4",
-  shrink: "M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5",
+  shrink: "M8.5 4v2.5a2 2 0 0 1-2 2H4|M20 8.5h-2.5a2 2 0 0 1-2-2V4"
+    + "|M4 15.5h2.5a2 2 0 0 1 2 2V20|M15.5 20v-2.5a2 2 0 0 1 2-2H20",
   trash: "M4 7h16|M10 11.5v6M14 11.5v6"
     + "|M6.2 7l.9 12.1A2 2 0 0 0 9.1 21h5.8a2 2 0 0 0 2-1.9L17.8 7"
     + "|M9.2 7V5.2A1.2 1.2 0 0 1 10.4 4h3.2a1.2 1.2 0 0 1 1.2 1.2V7",
@@ -1061,7 +1080,7 @@ function paintChrome() {
   const menuish = seatingMode === "printing" || seatingMode === "people";
   plus.classList.toggle("menubtn", menuish);
   if (menuish) plus.appendChild(svgIcon(ICON.more));
-  else plus.textContent = "+";
+  else plus.appendChild(svgIcon(ICON.plus));
   plus.title = seatingMode === "seats" ? "Add a seat to this group"
     : seatingMode === "printing" ? "More: what Printing can do to this room"
     : seatingMode === "people" ? "More: what you can do to the whole room"
@@ -5128,7 +5147,7 @@ function markTarget(target, on) {
     drawn.cards[target.chair.id].classList.toggle("over", on);
 }
 
-function flipPeople(work) {
+function flipPeople(work, lifted) {
   /* Let a move be seen.
 
      Where every seated card is now, then the change, then put each
@@ -5146,6 +5165,11 @@ function flipPeople(work) {
     if (card && seat.seat.student)
       before.set(seat.seat.student, card.getBoundingClientRect());
   }
+  /* A dragged person starts from where they were let go, not from the
+     chair they left (DESIGN 48.4). The real card never moved -- the
+     ghost did -- so the card's own box is the wrong start, and a card
+     dragged from the unseated column had none and simply appeared. */
+  if (lifted) before.set(lifted.who, lifted.box);
 
   work();
 
@@ -5226,10 +5250,11 @@ function movePerson(who, fromSeat, toSeat) {
   if (fromSeat) fromSeat.student = sat;
 }
 
-function moveAndShow(fn) {
+function moveAndShow(fn, lifted) {
   // One wrapper, so a move made by a click and a move made by a drag
-  // are seen to happen the same way.
-  flipPeople(() => { fn(); renderSeating(); });
+  // are seen to happen the same way. `lifted` is a drag's ghost, where
+  // it was let go; a click has none.
+  flipPeople(() => { fn(); renderSeating(); }, lifted);
 }
 
 function clickOn(from) {
@@ -5310,6 +5335,8 @@ function dragName(event, element, from) {
     // Never travelled, so it was a click. The two gestures share this
     // handler because the pointer cannot tell them apart until it moves.
     if (!lift) { if (commit) clickOn(from); return; }
+    // Where it was let go, read before the ghost goes (DESIGN 48.4).
+    const landed = lift.ghost.getBoundingClientRect();
     lift.ghost.remove();
     element.classList.remove("lifted");
     markTarget(target, false);
@@ -5322,7 +5349,8 @@ function dragName(event, element, from) {
     picked = null;
     moveAndShow(() => movePerson(who, from.seat || null,
                                  target.kind === "pen" ? null
-                                                       : target.chair.seat));
+                                                       : target.chair.seat),
+                { who: who, box: landed });
   };
 
   element.setPointerCapture(event.pointerId);
@@ -6301,6 +6329,8 @@ function wireSeating() {
   watchPalette();
   document.getElementById("seat-in").onclick = () => zoomBy(1);
   document.getElementById("seat-out").onclick = () => zoomBy(-1);
+  document.getElementById("seat-out").appendChild(svgIcon(ICON.minus));
+  document.getElementById("seat-in").appendChild(svgIcon(ICON.plus));
 
   /* The wheel zooms, up for in. Continuous rather than in the
      buttons' steps, because a wheel reports how far it was turned

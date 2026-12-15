@@ -943,6 +943,140 @@ def test_a_name_on_a_card_is_never_under_10px():
     assert declared(rule_body(seating, ".pen .seatcard .bottom"), "font-size") is None
 
 
+def seating_rules():
+    """Every rule in Seating's sheet, media queries included, as
+    (selectors, body): each selector of a list, whitespace squeezed."""
+    css = strip_comments(read(os.path.join("seating", "seating.css")))
+    css = re.sub(r"@media[^{]*\{", "", css)
+    return [([" ".join(s.split()) for s in sel.split(",")], body)
+            for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)]
+
+
+def icon(js, name):
+    """The path string of one entry in Seating's `ICON`, its `+` pieces
+    joined."""
+    m = re.search(r'(?m)^  %s: ("[^"]*"(?:\s*\+\s*"[^"]*")*),' % name, js)
+    assert m, "no icon %r" % name
+    return "".join(re.findall(r'"([^"]*)"', m.group(1)))
+
+
+def test_a_name_on_a_card_is_bold_over_semibold():
+    """DESIGN 48.1, his words: the names are projected, so "some sort of
+    semibold" -- and then, of the first name, "I liked it bold like it
+    was". Measured before: the first line 700, the surname 400."""
+    seating = strip_comments(read(os.path.join("seating", "seating.css")))
+    assert declared(rule_body(seating, ".seatcard .top"), "font-weight") == "700"
+    assert declared(rule_body(seating, ".seatcard .bottom"), "font-weight") == "600"
+
+
+def test_the_mode_bar_reads_as_buttons():
+    """DESIGN 48.2. Measured before: 11px (10px in a short window), and
+    every mode but the chosen one 400. A mode is a button: 13px and 600,
+    as every other button is (47.1, 46.3)."""
+    sized = []
+    for selectors, body in seating_rules():
+        if any(re.search(r"\.rail(\.\w+)* (\.\w+ )?\.ibtn$", s) for s in selectors):
+            size = declared(body, "font-size")
+            if size is not None:
+                sized.append(size)
+    assert sized == ["var(--t-md)"], sized
+    seating = strip_comments(read(os.path.join("seating", "seating.css")))
+    assert declared(rule_body(seating, ".rail .ibtn"), "font-weight") == "600"
+
+
+def test_the_round_button_centres_what_it_holds():
+    """DESIGN 48.3. Measured before: the three dots 2px above the
+    button's centre, because a block button sets its icon on a text
+    baseline."""
+    seating = strip_comments(read(os.path.join("seating", "seating.css")))
+    body = rule_body(seating, ".plusbtn")
+    assert declared(body, "display") == "grid"
+    assert declared(body, "place-items") == "center"
+
+
+def test_an_icon_in_any_corner_is_one_size():
+    """DESIGN 48.5. Save sits in the top-left panel, which the 22px rule
+    left out, so the floppy was 17px and its line 1.2px against 1.56."""
+    lists = [{s for s in selectors if s.endswith(".ibtn svg") and ".at-" in s}
+             for selectors, _ in seating_rules()]
+    lists = [l for l in lists if l]
+    assert len(lists) == 2, lists        # the rule, and the short window's
+    for l in lists:
+        assert l == {".at-tl .ibtn svg", ".at-tr .ibtn svg", ".at-bl .ibtn svg"}, l
+
+
+def test_seating_icons_are_drawn_one_way():
+    """DESIGN 48.5. Fullscreen, its twin and the floppy were the only
+    square-cornered icons; each now has rounded corners (an arc). The
+    zoom buttons and the round plus were typed characters, whose lines
+    are thinner than an icon's; they are icons now."""
+    js = read(os.path.join("seating", "seating.js"))
+    for name in ("grow", "shrink", "save", "saveall"):
+        assert re.search(r"[aA][\d.]", icon(js, name)), name + " has no rounded corner"
+    assert icon(js, "minus") == "M5 12h14"
+    assert icon(js, "plus") == "M5 12h14|M12 5v14"
+    html = read("index.html")
+    for zoom in ("seat-out", "seat-in"):
+        m = re.search(r'<button id="%s"[^>]*>([^<]*)</button>' % zoom, html)
+        assert m and m.group(1) == "", zoom + " still holds a character"
+    assert 'getElementById("seat-out").appendChild(svgIcon(ICON.minus))' in js
+    assert 'getElementById("seat-in").appendChild(svgIcon(ICON.plus))' in js
+    assert 'plus.textContent = "+"' not in js
+    assert "else plus.appendChild(svgIcon(ICON.plus));" in js
+
+
+def test_the_bars_icons_are_the_corners_size():
+    """DESIGN 48.7, his choice. The bar's icons were 19px (17px in a
+    short window), a 1.35px line beside the corners' 1.56."""
+    sizes = {}
+    for selectors, body in seating_rules():
+        for s in selectors:
+            if s in (".rail .ibtn svg", ".at-tr .ibtn svg"):
+                sizes.setdefault(s, []).append(declared(body, "width"))
+    assert sizes[".rail .ibtn svg"] == sizes[".at-tr .ibtn svg"] == ["22px", "19px"], sizes
+
+
+def test_a_first_name_is_at_most_26px():
+    """DESIGN 48.8, his ask: no larger than a six- or seven-letter name
+    is drawn. Measured: those land at 26 in the middle; "Lil" took 32."""
+    js = read(os.path.join("seating", "seating.js"))
+    assert re.search(r"(?m)^const NAME_SIZES = \[26, 23, 20, 17, 15, 13\];", js)
+
+
+def test_a_control_at_rest_is_the_sidebars_grey():
+    """DESIGN 48.9. Measured, dark: the sidebar 0.855, Seating's island
+    buttons 0.700, the `...` menu's words 0.955 and its icons 0.700.
+    One grey at rest, the sidebar's, held equal to the dark `--ink-2`."""
+    style = strip_comments(read("style.css"))
+    dark = re.search(r"prefers-color-scheme: dark\)\s*\{\s*:root[^{]*\{([^}]*)\}", style).group(1)
+    seating = strip_comments(read(os.path.join("seating", "seating.css")))
+    app = rule_body(seating, ".seatapp")
+    assert declared(app, "--isle-ink-2") == declared(dark, "--ink-2")
+    for selector, prop in ((".ibtn", "color"), (".deskopt", "color"),
+                           (".deskopt.act", "color"), (".tileone", "color")):
+        assert declared(rule_body(seating, selector), prop) == "var(--isle-ink-2)", selector
+    assert declared(rule_body(seating, ".deskopt.act svg"), "stroke") == "currentColor"
+    assert declared(rule_body(seating, ".desktile path, .desktile rect, .desktile ellipse"),
+                    "stroke") == "var(--isle-ink-2)"
+
+
+def test_a_dropped_card_starts_where_it_was_let_go():
+    """DESIGN 48.4. Measured before, on Demo: released with the ghost at
+    (630, 525), the card's first frame was at (317, 281) -- the chair it
+    left. The ghost's box has to be read before the ghost goes, and
+    reach the tween as the dragged person's starting place."""
+    js = read(os.path.join("seating", "seating.js"))
+    finish = js[js.index("const finish = commit => {"):
+                js.index("element.setPointerCapture(event.pointerId);")]
+    read_at = finish.index("const landed = lift.ghost.getBoundingClientRect();")
+    assert read_at < finish.index("lift.ghost.remove();")
+    assert "{ who: who, box: landed }" in finish
+    assert "function moveAndShow(fn, lifted) {" in js
+    assert "flipPeople(() => { fn(); renderSeating(); }, lifted);" in js
+    assert "function flipPeople(work, lifted) {" in js
+    assert "if (lifted) before.set(lifted.who, lifted.box);" in js
+
+
 def test_every_h3_is_a_section_heading():
     """DESIGN 47.3. "LMS export" was 17.55px at 700: nothing styled a
     bare `h3`, so the browser's own 1.17em bold was used. The other

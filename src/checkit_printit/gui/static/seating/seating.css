@@ -30,6 +30,11 @@
   --isle-line: oklch(0.380 0.015 260);
   --isle-ink:  oklch(0.955 0.004 260);
   --isle-dim:  oklch(0.700 0.010 260);
+  /* A control at rest, its word and its icon: the sidebar's grey, the
+     dark theme's `--ink-2` (DESIGN 48.9). `--isle-dim` above is for
+     what is read rather than pressed -- counts, captions, hints. A
+     test holds this equal to `--ink-2`. */
+  --isle-ink-2: oklch(0.855 0.006 260);
   --isle-key:  oklch(0.820 0.115 165);
   /* What the canvas marks things with.
 
@@ -257,7 +262,7 @@
   border: 1px solid transparent;
   border-radius: 8px;
   background: none;
-  color: var(--isle-dim);
+  color: var(--isle-ink-2);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -277,7 +282,9 @@
    about: the zoom island has exactly the same icon beside exactly the
    same size of number, so fixing one and not the other would just
    move the imbalance. */
-.at-tr .ibtn svg, .at-bl .ibtn svg { width: 22px; height: 22px; }
+/* Every corner: Save, top left beside "820", was left out and drew at
+   17px (DESIGN 48.5). */
+.at-tl .ibtn svg, .at-tr .ibtn svg, .at-bl .ibtn svg { width: 22px; height: 22px; }
 .isep { width: 1px; align-self: stretch; background: var(--isle-line);
         margin: 2px 1px; }
 /* The Save group is a wrapper for showing and hiding, not a box. Left
@@ -302,7 +309,6 @@
 .at-tr .ibtn, #seat-out, #seat-in, #seat-full {
   aspect-ratio: 1; padding: 0;
 }
-#seat-out, #seat-in { font-size: 18px; }
 /* A fixed width, not a minimum. The readout is the only thing in the
    bottom-left island that changes size as you work -- "100%" against
    "39%" -- and the whole island changing width with it is what used to
@@ -444,9 +450,14 @@
    it reads as the primary one. The other three match each other. */
 .rail { align-items: flex-end; }
 .railmodes { display: flex; align-items: flex-end; gap: 3px; }
+/* A mode is a button: 13px and 600, as every button is (DESIGN 48.2;
+   47.1, 46.3). It was 11px, and 400 on every mode but the chosen one,
+   because `.ibtn` resets its font to the page's. The chosen one is
+   told by its fill. */
 .rail .ibtn { flex-direction: column; gap: 3px; padding: 0 11px;
-              height: 52px; font-size: 11px; }
-.rail .ibtn svg { width: 19px; height: 19px; }
+              height: 52px; font-size: var(--t-md); font-weight: 600; }
+/* The corners' size, and so their line (DESIGN 48.7). */
+.rail .ibtn svg { width: 22px; height: 22px; }
 .railchev { display: none; }
 /* Worn for one flush while the rail changes which rail it is. */
 .rail.nomotion, .rail.nomotion * { transition: none !important; }
@@ -649,10 +660,11 @@
   width: 44px;
   height: 44px;
   padding: 0;
+  /* Centred, not set on a text baseline: as a block its dots sat 2px
+     high (DESIGN 48.3). */
+  display: grid;
+  place-items: center;
   font: inherit;
-  font-size: 24px;
-  line-height: 1;
-  font-weight: 500;
   border: 0;
   border-radius: 50%;
   background: var(--isle-key);
@@ -866,7 +878,7 @@
   width: 100%; padding: 3px;
   border: 1px solid transparent; border-radius: 8px;
   background: none; cursor: pointer;
-  color: var(--isle-dim);
+  color: var(--isle-ink-2);
 }
 .deskopt:hover { background: var(--isle-2); color: var(--isle-ink); }
 /* The shape picker, and only it.
@@ -896,7 +908,7 @@
   width: auto; height: 32px; gap: 8px;
   padding: 0 10px 0 8px;
   justify-content: flex-start;
-  color: var(--isle-ink); font: inherit; font-size: 13px;
+  color: var(--isle-ink-2); font: inherit; font-size: 13px;
   white-space: nowrap;
 }
 /* A setting, not a verb: it says a state rather than naming an
@@ -905,15 +917,15 @@
    first draft had a grey label beside a white value with the same
    swap arrows at both ends, which is three marks for one fact. */
 .deskopt.act.setting { font-weight: 600; }
-.deskopt.act.setting svg { stroke: var(--isle-ink); }
 .actrule { height: 1px; margin: 4px 2px; background: var(--isle-line); }
 
 /* A row whose glyph is a solid object rather than line art. */
 .deskopt.solidicon svg { fill: currentColor; stroke: none; }
+/* The glyph is the word's colour, at rest and under the pointer, as
+   in the sidebar (DESIGN 48.9). */
 .deskopt.act svg { width: 17px; height: 17px; flex: 0 0 auto;
-                   fill: none; stroke: var(--isle-dim); stroke-width: 1.7;
+                   fill: none; stroke: currentColor; stroke-width: 1.7;
                    stroke-linecap: round; stroke-linejoin: round; }
-.deskopt.act:hover svg { stroke: var(--isle-ink); }
 #seat-plan:not([hidden]) { display: contents; }
 /* Outlined and lightly filled, which is what a desk looks like on
    the paper -- a pale face inside a definite edge. The solid grey
@@ -931,7 +943,7 @@
 .desktile svg { overflow: visible; }
 .desktile path, .desktile rect, .desktile ellipse {
   fill: var(--isle-2);
-  stroke: var(--isle-dim);
+  stroke: var(--isle-ink-2);
   stroke-width: 1.8;
 }
 .deskopt:hover .desktile path,
@@ -941,7 +953,7 @@
 .tileone {
   position: absolute; inset: 0;
   display: flex; align-items: center; justify-content: center;
-  font-size: 10px; font-weight: 700; color: var(--isle-dim);
+  font-size: 10px; font-weight: 700; color: var(--isle-ink-2);
 }
 /* A triangle's middle is not its centre of area: two thirds of the
    way down is where it looks middled, and the apex squeezes a
@@ -1322,10 +1334,13 @@
    and one you cannot. The first name is sized per card by `nameSize`,
    because the longest name in the class should not set the size of
    every other one. */
+/* The first name bold, as he likes it; the second line semibold
+   (DESIGN 48.1): the room is projected, and a surname at 400 in the
+   faint grey was the line that went first. */
 .seatcard .top { font-weight: 700; font-size: 20px; line-height: 1.05;
                  color: var(--deep); }
 .seatcard .bottom {
-  font-size: 13px; line-height: 1.05; color: var(--faint);
+  font-size: 13px; font-weight: 600; line-height: 1.05; color: var(--faint);
   max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
 .seatcard .ver {
@@ -1768,15 +1783,15 @@ body.projecting .seatapp:hover .at-tr { opacity: 1; }
      in the width query setting a bigger one, and the zoom island stayed
      tall while everything around it shrank. */
   .ibtn { height: 28px; padding: 0 7px; }
-  .rail .ibtn { height: 44px; padding: 0 8px; font-size: 10px; gap: 1px; }
+  .rail .ibtn { height: 44px; padding: 0 8px; gap: 1px; }
   .rail.furled .ibtn { height: 34px; gap: 7px; }
   .rail.furled .railmodes .ibtn { height: 0; }
   .rail.furled .railmodes .ibtn.on,
   .rail.furled.open .railmodes .ibtn { height: 34px; }
-  .rail .ibtn svg { width: 17px; height: 17px; }
-  .at-tr .ibtn svg, .at-bl .ibtn svg { width: 19px; height: 19px; }
+  .rail .ibtn svg { width: 19px; height: 19px; }
+  .at-tl .ibtn svg, .at-tr .ibtn svg, .at-bl .ibtn svg { width: 19px; height: 19px; }
   .at-bl, .plusbtn { bottom: 8px; }
   .strip { padding: 3px 5px; }
   .palette { bottom: 56px; }
-  .plusbtn { width: 38px; height: 38px; font-size: 21px; }
+  .plusbtn { width: 38px; height: 38px; }
 }
