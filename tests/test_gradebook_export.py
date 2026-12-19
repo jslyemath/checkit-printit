@@ -1378,6 +1378,15 @@ class TestWhatTheImportNeeds:
         out = gb.drop_columns(b"a,b,c\r\n1\r\n", [0, 2])
         assert out == b"a,c\r\n1,\r\n"
 
+    def test_a_line_above_the_header_is_copied_as_written(self):
+        """The cut is of the table, from the header down. A title line
+        above it was padded into a row of empty cells, "Title,"; now it
+        comes through as the LMS wrote it, as it does when nothing is
+        cut."""
+        data = b"Gradebook, exported\r\na,b,c\r\n1,2,3\r\n"
+        out = gb.drop_columns(data, [0, 2], header_line=2)
+        assert out == b"Gradebook, exported\r\na,c\r\n1,3\r\n"
+
     def test_a_faithful_cut_has_nothing_to_report(self):
         rows = [TRIM_HEAD, ["#1", "", "3", PASS, "", "1", "3", "", "5",
                             "10", "", "", "806000111", "#"]]

@@ -6234,7 +6234,7 @@ async function showMail(id) {
   if (!run) return;
   openRun = null;
   mailState = { id, run, plan: null, ready: null, at: 0, seq: 0,
-                resend: new Set(), sending: false };
+                resend: new Set(), sending: false, last: null };
   document.getElementById("runs-list").hidden = true;
   document.getElementById("runs-detail").hidden = true;
   document.getElementById("runs-mail").hidden = false;
@@ -6250,6 +6250,12 @@ async function showMail(id) {
   } catch (err) { toast(err.message, true); return; }
   document.getElementById("mail-subject").value = template.subject;
   document.getElementById("mail-body").value = template.body;
+  // Settings' pills (DESIGN 49). Writing a tag fires no input event, so
+  // what arrives is redrawn here.
+  fieldChips(document.getElementById("mail-chips"), template, (tag) => {
+    insertTag(mailState.last || document.getElementById("mail-body"), tag);
+    refreshMailPlanSoon();
+  });
   refreshMailPlan();
 
   const ready = document.getElementById("mail-ready");
@@ -6531,8 +6537,12 @@ function wireMail() {
     mailState.at += 1;
     renderMailPreview(mailState.plan);
   };
-  document.getElementById("mail-subject").oninput = refreshMailPlanSoon;
-  document.getElementById("mail-body").oninput = refreshMailPlanSoon;
+  for (const id of ["mail-subject", "mail-body"]) {
+    const box = document.getElementById(id);
+    box.oninput = refreshMailPlanSoon;
+    // Where a pill writes (DESIGN 49): the box last in use.
+    box.onfocus = () => { if (mailState) mailState.last = box; };
+  }
   document.getElementById("mail-queried").onchange = refreshMailPlan;
   document.getElementById("mail-send").onclick = sendMail;
 }
@@ -7084,15 +7094,21 @@ window.addEventListener("pointerup", (e) => {
   if (hit) hit.click();
 });
 
-/* Where a chip's field goes: the Subject or Body last typed in (Body
-   until one has been), at its cursor, replacing a selection -- or just
-   after the tag the cursor is inside, rather than splitting it. From
-   the preview, back to the template first: the field is wanted there. */
+/* Where a pill's field goes on Settings: the Subject or Body last typed
+   in (Body until one has been). From the preview, back to the template
+   first: the field is wanted there. */
 const tplState = { last: null, mode: "edit", asked: 0 };
 
 function insertField(tag) {
   showTemplateMode("edit");
-  const input = tplState.last || document.getElementById("tpl-body");
+  insertTag(tplState.last || document.getElementById("tpl-body"), tag);
+  refreshSetupDirty();
+}
+
+/* A tag into a box, at its cursor, replacing a selection -- or just
+   after the tag the cursor is inside, rather than splitting it. The one
+   copy, for Settings' card and the send panel's (DESIGN 49). */
+function insertTag(input, tag) {
   input.focus();
   let { selectionStart: from, selectionEnd: to } = input;
   const before = input.value.slice(0, from);
@@ -7104,7 +7120,6 @@ function insertField(tag) {
     }
   }
   input.setRangeText(tag, from, to, "end");
-  refreshSetupDirty();
 }
 
 /* Template or Preview: folder tabs over one box (DESIGN 35.5), the

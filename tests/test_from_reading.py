@@ -331,10 +331,9 @@ class TestTheAppsExportWithAHeaderBelowLineOne:
         out = gui_mod.api_gradebook_write(course, {"headerRow": 2})
         data = base64.b64decode(out["files"][0]["data"]).decode("utf-8")
         rows = gb.rows_of(data.encode("utf-8"))
-        # The line above the header survives. `drop_columns` cuts it to
-        # the kept columns like any other line, so it gains two empty
-        # cells; nothing reads a line above the header.
-        assert rows[0][0] == "Exported from the LMS on 2026-11-17"
+        # The line above the header survives as written. `drop_columns`
+        # used to cut it like a row, padding it with two empty cells.
+        assert rows[0] == ["Exported from the LMS on 2026-11-17"]
         header, row = rows[1], rows[2]
         assert header[0] == "OrgDefinedId"
         assert row[header.index(gbx.head()[1])] == gbx.PASS

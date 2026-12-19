@@ -3218,6 +3218,13 @@ across courses, because the record is per course and Scans is
 course-scoped. If Scans ever reads a stack spanning two courses it
 will need the course as well.
 
+**His direction, 2026-12-18** (not yet a design): the leading `C1` is
+a format tag (14.10), and he does not want a code's layout ever to need
+reworking mid-semester. A course should carry the version of printit
+that made its codes, so Scans knows how to read them, with older
+layouts kept as a legacy translation in the app; and the code's leading
+slots should name the course or bank the paper came from. Roadmap 12.
+
 ### 14.6 Brightspace
 
 Rewritten 2026-10-22 against a real export from the live course
@@ -3403,8 +3410,15 @@ What remains:
   instructor supplies a CSV holding the LMS id in one column and
   something printit already knows in another -- an email address or a
   SID -- and the import joins on that. See 14.9.
-* **Where thresholds are stored** -- a new course file, or a table in
-  an existing one.
+* ~~**Where thresholds are stored**~~ -- a new course file, or a table
+  in an existing one. **Settled, 2026-12-15.** The passes each skill
+  needs are in the course's own `course.toml`, under `[passing]`, as
+  built: a decision about one semester's class. Asked, he read the
+  question as the scan's own thresholds (what counts as a mark, a
+  blank, a readable code) and said those belong to the app itself; they
+  are, as constants in `scans.py` and `digits.py`. If they are ever made
+  adjustable, that is a printit preference, where his overall settings
+  are, not a course's.
 * ~~**How much classifier to build.**~~ **Decided, and it fell in
   two different places for the two readings.** The grading box is
   geometric and always will be: what separates a tick from the
@@ -3414,7 +3428,10 @@ What remains:
   `digits.npz`, trained by `tools/train_digits.py`, inference in
   numpy so nothing new installs. He chose that on 2026-11-03 over
   installing a model runner or writing shape rules by hand.
-* **Whether Scans can place a page whose run is unknown** -- an old
+* ~~**Whether Scans can place a page whose run is unknown**~~
+  **Decided 2026-12-15, his words:** a page with no code goes where a
+  blank page or an unreadable code already goes, and needs nothing
+  else. -- an old
   paper with no code, from before 14.5 ships. Everything printed to
   date is such a paper, so this is not a corner case for the first
   term that uses Scans.
@@ -8515,3 +8532,35 @@ Three tests, each watched failing on the code before:
 `test_a_first_name_is_at_most_26px`,
 `test_a_control_at_rest_is_the_sidebars_grey` (which also holds
 `--isle-ink-2` equal to the dark `--ink-2`).
+
+### 48.12 The page ends at the window's edge (2026-12-15)
+
+What 48.10 found under the withdrawn scroll: `sizeSeating` stopped
+the room 14px above the window's bottom, and the page's own 60px of
+bottom padding sat under that, so the page was 46px taller than the
+window (995 against 949 on Demo). **The gap is one number**: the page's
+bottom padding is 14px while Seating shows (`main:has(...)` in
+`seating.css`), and `sizeSeating` reads it rather than carrying its own
+14. Measured after on Demo: 949 against 949, the room 14px off the
+bottom as before, other tabs still 60px.
+
+## 49. The send panel's fields in pills (agreed 2026-12-15)
+
+**His word**, to "pills in the send panel too?": "yes". 35.5 left the
+send panel without them and `fieldChips` taking a host so they could
+go there.
+
+1. **"This email" takes the email card's layout**: the pills on the
+   left, grouped and worded as on Settings, Subject and Body on the
+   right. The same `.mailcard`, the same `fieldChips`, fed by the
+   `/api/email/template` the panel already fetches. **No tabs**: the
+   panel's preview is its own section below, "As it arrives".
+2. **A pill writes its tag at the cursor** in whichever of Subject and
+   Body was last in use, Body if neither, the date's formats as on
+   Settings. **One function puts a tag into a box**, `insertTag(input,
+   tag)`, taken out of Settings' `insertField`; each place then does its
+   own follow-up (Settings marks itself unsaved, the send panel redraws
+   what arrives).
+3. Include ? marks stays under Body.
+
+**Not changed**: what a send does; edits here are for this send only.

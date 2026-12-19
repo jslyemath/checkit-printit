@@ -1110,8 +1110,13 @@ def _why_not_needed(header, typed):
                 "not needed: the import matches rows on the identifier"))
 
 
-def drop_columns(data, keep):
+def drop_columns(data, keep, header_line=1):
     """The same file with only `keep`'s columns, field text preserved.
+
+    The cut is of the table, from `header_line` (1-based) down. A line
+    above it -- a title some exports carry -- is copied as written, as
+    it is when nothing is cut; it used to be padded into a row of empty
+    cells.
 
     Each kept field is copied as it stands -- its own quoting
     included -- and only the separators are rebuilt, so a cell the LMS
@@ -1130,7 +1135,7 @@ def drop_columns(data, keep):
     for number, line in enumerate(lines, 1):
         body = line.rstrip("\r\n")
         ending = line[len(body):]
-        if not body:
+        if not body or number < header_line:
             out.append(line)
             continue
         try:
@@ -1870,7 +1875,7 @@ def produce(sheet, raw, changes, report, profile, students, progress, slugs,
             raise GradebookError(
                 f"{name}: the import copy is missing the column(s) "
                 "holding " + ", ".join(lost))
-        trimmed = drop_columns(data, keep)
+        trimmed = drop_columns(data, keep, header_line=sheet.header_line)
         problems = verify_dropped(
             written, rows_of(trimmed)[sheet.header_line - 1:], keep, name)
         if problems:

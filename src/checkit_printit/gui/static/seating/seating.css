@@ -1685,6 +1685,12 @@
 #view-seating:fullscreen .seatapp,
 #view-seating:fullscreen { border: 0; border-radius: 0; }
 
+/* The one gap under the room. `sizeSeating` stops the room this far
+   above the window's bottom by reading this padding. It was 14px in
+   the script with the page's own 60px under it, so the page was 46px
+   taller than the window and could be scrolled that far. */
+main:has(> #view-seating:not([hidden])) { padding-bottom: 14px; }
+
 /* Projector mode: the room and nothing else. Everything goes except
    the island that can bring it back -- a mode with no visible way out
    is a trap, and on a projector the way out has to be visible rather

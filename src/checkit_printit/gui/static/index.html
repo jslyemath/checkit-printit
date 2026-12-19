@@ -431,13 +431,20 @@
           <h3>This email</h3>
         </div>
         <div class="annot-body">
-          <div class="fields mailfields">
-            <label>Subject
-              <input id="mail-subject" type="text"></label>
-            <label>Body
-              <textarea id="mail-body" rows="11"></textarea></label>
-            <label title="Off leaves a skill marked ? out of the email and its pages out of the PDF, as if it were never sat.">Include ? marks
-              <span class="tickwrap"><input id="mail-queried" type="checkbox"></span></label>
+          <!-- Settings' email card, its pills on the left (DESIGN 49). -->
+          <div class="mailcard">
+            <div id="mail-chips" class="mailchips" role="group"
+                 aria-label="Fields"></div>
+            <div class="mailpane">
+              <div class="fields mailfields">
+                <label>Subject
+                  <input id="mail-subject" type="text"></label>
+                <label>Body
+                  <textarea id="mail-body" rows="11"></textarea></label>
+                <label title="Off leaves a skill marked ? out of the email and its pages out of the PDF, as if it were never sat.">Include ? marks
+                  <span class="tickwrap"><input id="mail-queried" type="checkbox"></span></label>
+              </div>
+            </div>
           </div>
           <p id="mail-error" class="warnline" hidden></p>
         </div>

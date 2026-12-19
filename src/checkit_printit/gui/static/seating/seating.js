@@ -6315,7 +6315,10 @@ function sizeSeating() {
   else {
     view.style.height = "";
     const top = view.getBoundingClientRect().top + window.scrollY;
-    view.style.height = Math.max(260, window.innerHeight - top - 14) + "px";
+    // The gap under the room is the page's padding, set in seating.css:
+    // one number, so the page ends at the window's edge.
+    const floor = parseFloat(getComputedStyle(view.parentElement).paddingBottom) || 0;
+    view.style.height = Math.max(260, window.innerHeight - top - floor) + "px";
   }
   layoutRail();
 }

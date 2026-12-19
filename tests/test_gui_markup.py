@@ -1060,6 +1060,37 @@ def test_a_control_at_rest_is_the_sidebars_grey():
                     "stroke") == "var(--isle-ink-2)"
 
 
+def test_the_send_panel_has_the_email_cards_pills():
+    """DESIGN 49: the same card, the same pills, one function putting a
+    tag into a box."""
+    html = read("index.html")
+    send = html[html.index('id="runs-mail"'):]
+    send = send[:send.index("As it arrives")]
+    card = send[send.index('class="mailcard"'):]
+    assert card.index('id="mail-chips" class="mailchips"') < card.index('class="mailpane"') \
+        < card.index('id="mail-subject"') < card.index('id="mail-body"')
+    js = read("app.js")
+    assert js.count('lastIndexOf("{{")') == 1
+    assert re.search(r"function insertTag\(input, tag\)", js)
+    insert_field = js[js.index("function insertField("):]
+    assert "insertTag(" in insert_field[:insert_field.index("\n}\n")]
+    assert re.search(r'fieldChips\(document\.getElementById\("mail-chips"\), template,', js)
+
+
+def test_seating_ends_at_the_windows_edge():
+    """The gap under the room is one number, the page's padding while
+    Seating shows; `sizeSeating` reads it. It was 14px in the script
+    with the page's 60px under it: a page 46px taller than the window."""
+    js = read(os.path.join("seating", "seating.js"))
+    body = js[js.index("function sizeSeating()"):]
+    body = body[:body.index("\n}\n")]
+    assert "paddingBottom" in body
+    assert not re.search(r"innerHeight - top - \d", body)
+    rules = [(s, b) for s, b in seating_rules()
+             if "main:has(> #view-seating:not([hidden]))" in s]
+    assert len(rules) == 1 and declared(rules[0][1], "padding-bottom") == "14px"
+
+
 def test_a_dropped_card_starts_where_it_was_let_go():
     """DESIGN 48.4. Measured before, on Demo: released with the ghost at
     (630, 525), the card's first frame was at (317, 281) -- the chair it
